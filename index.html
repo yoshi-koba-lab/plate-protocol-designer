@@ -937,7 +937,8 @@ const FONT_FAMILIES = {
 // 1.0.16 Auto row/column common-condition labels outside the plate grid
 // 1.0.17 Reorder Axes via drag-handle or up/down buttons
 // 1.0.18 Persistent "project folder" — save/load default to a chosen folder
-const APP_VERSION = "1.0.18";
+// 1.0.19 PDF: one plate per page (with repeated legend), proper page breaks
+const APP_VERSION = "1.0.19";
 
 const state = {
   projectName: "Untitled Protocol",
@@ -2503,7 +2504,7 @@ function computeLegendLines() {
 // Export: PDF — mirrors on-screen layout
 //============================================================
 function exportPDF() {
-  const platesHTML = state.plates.map(p => {
+  const plateBlocksArr = state.plates.map(p => {
     const svgEl = document.querySelector(`svg.plate[data-plate-id="${p.id}"]`);
     const xml = svgEl ? new XMLSerializer().serializeToString(svgEl) : "";
     const notesHtml = (p.notes || "").trim()
@@ -2548,7 +2549,7 @@ function exportPDF() {
       </div>
       ${memoTableHtml}
     </div>`;
-  }).join("");
+  });
 
   const legendHTML = state.axes.map(axis => {
     const items = axis.values.map(v => {
@@ -2586,10 +2587,17 @@ function exportPDF() {
       * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
       body { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; padding: 20px; color: #0f172a; margin: 0; }
       h1 { font-size: 18px; margin: 0 0 2px 0; }
-      .meta { color: #64748b; font-size: 11px; margin-bottom: 18px; }
-      .main-layout { display: flex; gap: 18px; align-items: flex-start; }
-      .plates-col { flex: 1; display: flex; flex-direction: column; gap: 18px; }
-      .legend-col { flex: 0 0 180px; padding: 10px 12px; background-color: #fafbfc !important; border: 1px solid #d8dde5; border-radius: 8px; }
+      .meta { color: #64748b; font-size: 11px; margin-bottom: 14px; }
+      .page {
+        page-break-after: always;
+        break-after: page;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .page.last { page-break-after: auto; break-after: auto; }
+      .page-layout { display: flex; gap: 16px; align-items: flex-start; }
+      .plate-col { flex: 1; min-width: 0; }
+      .legend-col { flex: 0 0 170px; padding: 10px 12px; background-color: #fafbfc !important; border: 1px solid #d8dde5; border-radius: 8px; }
       .legend-axis { margin-bottom: 10px; }
       .legend-axis-name { font-size: 12px; font-weight: 700; border-bottom: 1px solid #d8dde5; padding-bottom: 2px; margin-bottom: 4px; }
       .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 2px 0; }
@@ -2597,7 +2605,7 @@ function exportPDF() {
       .legend-item { flex-wrap: wrap; }
       .ll { flex: 1; }
       .lcmt { width: 100%; font-size: 9px; color: #64748b; font-style: italic; padding-left: 20px; line-height: 1.3; }
-      .plate-block { border: 1px solid #d8dde5; border-radius: 8px; padding: 10px; background: #fff; page-break-inside: avoid; }
+      .plate-block { border: 1px solid #d8dde5; border-radius: 8px; padding: 10px; background: #fff; page-break-inside: avoid; break-inside: avoid; }
       .plate-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
       .type-label { font-size: 11px; color: #64748b; font-weight: normal; }
       .plate-row { display: flex; gap: 10px; align-items: flex-start; }
@@ -2617,13 +2625,22 @@ function exportPDF() {
       @page { margin: 10mm; }
       @media print { body { padding: 0; } }
     </style></head><body>
-    <h1>${escapeHtml(state.projectName)}</h1>
-    <div class="meta">${state.plates.length} plate${state.plates.length > 1 ? "s" : ""} &middot; ${new Date().toLocaleString()}</div>
-    <div class="main-layout">
-      <div class="plates-col">${platesHTML}</div>
-      ${legendHTML ? '<div class="legend-col">' + legendHTML + '</div>' : ''}
-    </div>
-    ${projectNotesHTML}
+    ${plateBlocksArr.map((blockHtml, i) => {
+      const isLast = i === plateBlocksArr.length - 1;
+      const headerHtml = i === 0
+        ? `<h1>${escapeHtml(state.projectName)}</h1>
+           <div class="meta">${state.plates.length} plate${state.plates.length > 1 ? "s" : ""} &middot; ${new Date().toLocaleString()}</div>`
+        : "";
+      const tailHtml = isLast ? projectNotesHTML : "";
+      return `<section class="page${isLast ? ' last' : ''}">
+        ${headerHtml}
+        <div class="page-layout">
+          <div class="plate-col">${blockHtml}</div>
+          ${legendHTML ? '<div class="legend-col">' + legendHTML + '</div>' : ''}
+        </div>
+        ${tailHtml}
+      </section>`;
+    }).join("")}
     <script>window.addEventListener("load", () => setTimeout(() => window.print(), 300));<\/script>
     </body></html>`;
 
