@@ -56,19 +56,30 @@
     cursor: pointer;
     color: var(--text);
   }
-  button:hover { background: #f0f3f8; }
+  button:hover:not(:disabled) { background: #f0f3f8; }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
   button.primary {
     background: var(--accent);
     color: #fff;
     border-color: var(--accent);
   }
-  button.primary:hover { background: var(--accent-hover); }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
   button.danger {
     color: var(--danger);
     border-color: #f3c4c4;
+    background: #fffafa;
   }
-  button.danger:hover { background: #fef2f2; }
+  button.danger:hover:not(:disabled) { background: #fef2f2; }
   button.icon { padding: 4px 8px; font-size: 12px; }
+  #btn-undo, #btn-redo {
+    font-size: 15px;
+    line-height: 1;
+    padding: 4px 9px;
+    min-width: 30px;
+  }
   select {
     padding: 6px 10px;
     border: 1px solid var(--border);
@@ -77,13 +88,25 @@
     font-size: 13px;
   }
 
+  /* Flex column instead of a hard-coded `calc(100vh - 56px)` on <main>:
+     the header wraps (long project-folder names, narrow windows) and the
+     magic number pushed Project Notes below the fold. */
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; }
+  header { flex: 0 0 auto; }
   main {
     display: grid;
     grid-template-columns: 320px 1fr;
     gap: 16px;
     padding: 16px;
-    height: calc(100vh - 56px);
+    flex: 1 1 auto;
     min-height: 0;
+  }
+  /* Narrow windows: stack the Axes panel above the plates instead of
+     permanently spending 320px of width on it. */
+  @media (max-width: 1180px) {
+    main { grid-template-columns: 1fr; }
+    #axes-panel { max-height: 42vh; }
   }
 
   #axes-panel {
@@ -247,7 +270,9 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    overflow: auto;
+    /* #plate-main is the scroller; a second one here produced confusing
+       nested scrollbars. */
+    overflow: hidden;
     min-height: 0;
   }
 
@@ -356,6 +381,9 @@
   .well-table-scroll {
     max-height: 280px;
     overflow-y: auto;
+    /* Condition chips are nowrap; without this a 3-axis plate with long labels
+       overflowed a container that only scrolled vertically. */
+    overflow-x: auto;
     border: 1px solid var(--border);
     border-radius: 6px;
   }
@@ -484,63 +512,6 @@
     border-color: var(--accent);
     outline: none;
   }
-  #plate-tabs {
-    display: none;
-  }
-  .plate-tab {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px 7px 10px;
-    border: 1px solid var(--border);
-    border-bottom: none;
-    background: #f1f5f9;
-    border-radius: 6px 6px 0 0;
-    cursor: pointer;
-    font-size: 12px;
-    color: var(--muted);
-    white-space: nowrap;
-    position: relative;
-    top: 1px;
-  }
-  .plate-tab:hover { background: #e2e8f0; }
-  .plate-tab.active {
-    background: #fff;
-    color: var(--text);
-    border-bottom: 1px solid #fff;
-    font-weight: 600;
-  }
-  .plate-tab input.tab-name {
-    border: none;
-    background: transparent;
-    font: inherit;
-    color: inherit;
-    padding: 0;
-    width: 90px;
-    outline: none;
-  }
-  .plate-tab input.tab-name:focus {
-    border-bottom: 1px solid var(--accent);
-  }
-  .plate-tab .tab-close {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: 14px;
-    padding: 0 2px;
-    cursor: pointer;
-    line-height: 1;
-  }
-  .plate-tab .tab-close:hover { color: var(--danger); }
-  #plate-tab-actions {
-    display: flex;
-    gap: 4px;
-    margin-left: 6px;
-  }
-  #plate-tab-actions button {
-    padding: 4px 10px;
-    font-size: 12px;
-  }
   #plate-toolbar {
     display: flex;
     gap: 8px;
@@ -562,6 +533,15 @@
     font-size: 12px;
     color: var(--muted);
     margin-left: auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  #selection-info.active {
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-weight: 600;
   }
 
   #plate-main {
@@ -581,8 +561,14 @@
   }
   svg.plate {
     user-select: none;
-    max-width: 100%;
-    height: auto;
+    /* Render at intrinsic size and let .plate-svg-wrap scroll horizontally.
+       `max-width: 100%` used to shrink a 96-well plate until its 8px labels
+       became unreadable, and it also prevented the wrapper from ever
+       scrolling. Print/PDF re-enable scaling below. */
+    flex: 0 0 auto;
+  }
+  @media print {
+    svg.plate { max-width: 100%; height: auto; }
   }
   svg.plate .header-label {
     font-size: 14px;
@@ -701,10 +687,12 @@
   }
   .legend-label {
     flex: 1;
+    min-width: 0;
     color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* The legend is the one place a condition name must always be fully readable,
+       so wrap instead of clipping it with an ellipsis. */
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .legend-item {
     flex-wrap: wrap;
@@ -790,9 +778,93 @@
     width: 80px;
   }
 
+  /* first-run hint bar */
+  #hint-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+    border-radius: 8px;
+    padding: 7px 8px 7px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  #hint-bar.hidden { display: none; }
+  #hint-bar .hint-steps { flex: 1; }
+  #hint-bar b { font-weight: 700; }
+  #hint-bar .hint-arrow { margin: 0 4px; opacity: 0.6; }
+  #hint-bar .hint-note { color: #3b6bb8; margin-left: 4px; }
+  #hint-bar #hint-close {
+    border: none;
+    background: transparent;
+    color: #1e40af;
+    font-size: 15px;
+    line-height: 1;
+    padding: 2px 6px;
+    flex-shrink: 0;
+  }
+  #hint-bar #hint-close:hover { background: #dbeafe; }
+
+  /* toast notifications */
+  #toast-host {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 9999;
+    pointer-events: none;
+  }
+  .toast {
+    background: #1f2937;
+    color: #fff;
+    font-size: 13px;
+    padding: 9px 16px;
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+    max-width: 70vw;
+    animation: toast-in 0.18s ease-out;
+  }
+  .toast.err { background: var(--danger); }
+  .toast.leaving { animation: toast-out 0.2s ease-in forwards; }
+  @keyframes toast-in  { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes toast-out { to { opacity: 0; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .toast, .toast.leaving { animation: none; }
+  }
+
+  /* keyboard focus visibility */
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  .axis-drag-handle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  /* The field-specific `:focus { outline: none }` rules above out-specify the
+     generic block, so re-assert the ring at class level (later + equal
+     specificity wins). Without this the focus ring never renders. */
+  .axis-value-comment:focus-visible,
+  .axis-value input.value-label:focus-visible,
+  .well-memo-table .memo-cell input:focus-visible,
+  .plate-name-input:focus-visible,
+  .plate-notes:focus-visible,
+  #project-notes:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  /* SAMPLE NOTES had no focus affordance at all */
+  .plate-notes:focus { background: #fff; }
+
   /* print */
   @media print {
-    header, #axes-panel, #plate-toolbar { display: none !important; }
+    header, #axes-panel, #plate-toolbar, #toast-host, #hint-bar { display: none !important; }
     main { display: block; padding: 0; height: auto; }
     #plate-area { border: none; box-shadow: none; padding: 0; overflow: visible; }
     body { background: #fff; }
@@ -838,9 +910,17 @@
       </div>
       <div class="divider"></div>
       <div class="toolbar-group">
+        <button id="btn-undo" class="icon" title="元に戻す (⌘Z)" disabled>↶</button>
+        <button id="btn-redo" class="icon" title="やり直す (⌘⇧Z)" disabled>↷</button>
+      </div>
+      <div class="divider"></div>
+      <div class="toolbar-group">
         <button id="btn-select-all">全選択</button>
         <button id="btn-clear-selection">選択解除</button>
-        <button id="btn-clear-wells" class="danger">選択Wellをクリア</button>
+      </div>
+      <div class="divider"></div>
+      <div class="toolbar-group">
+        <button id="btn-clear-wells" class="danger">🗑 選択Wellをクリア</button>
       </div>
       <div class="divider"></div>
       <div class="toolbar-group">
@@ -873,7 +953,17 @@
           <option value="700">Bold</option>
         </select>
       </div>
-      <div id="selection-info">0 wells selected</div>
+      <div id="selection-info">未選択</div>
+    </div>
+
+    <div id="hint-bar">
+      <span class="hint-steps">
+        <b>①</b> Wellをクリック／ドラッグ、または行・列ヘッダーで一括選択
+        <span class="hint-arrow">→</span>
+        <b>②</b> 左パネルの値の「Apply」で条件を適用
+        <span class="hint-note">（⌘Zで取り消し・⇧/⌘クリックで追加選択）</span>
+      </span>
+      <button id="hint-close" title="このヒントを閉じる">×</button>
     </div>
 
     <div id="plate-main">
@@ -893,6 +983,8 @@
     </div>
   </section>
 </main>
+
+<div id="toast-host" aria-live="polite" aria-atomic="true"></div>
 
 <script>
 //============================================================
@@ -939,7 +1031,18 @@ const FONT_FAMILIES = {
 // 1.0.18 Persistent "project folder" — save/load default to a chosen folder
 // 1.0.19 PDF: one plate per page (with repeated legend), proper page breaks
 // 1.0.20 Skip localStorage autosave/restore when embedded in an iframe
-const APP_VERSION = "1.0.20";
+// 1.0.21 Bug-fix + UI pass:
+//        · plate-scoped clipPath ids (2nd+ plate lost its colours on screen/PDF)
+//        · PNG/PDF embed the plate CSS (unassigned wells exported as black discs)
+//        · PNG kept aspect ratio & row/col gutter labels; date no longer overlaps title
+//        · cancelled save no longer destroys the project on 新規作成
+//        · undo history coalesced (typing burned one step per character)
+//        · ⌘Z / Escape no longer hijacked inside text fields
+//        · drag listeners no longer leak on every re-render; panels stay on-screen
+//        · load validates the file; unknown plate sizes no longer blank the app
+//        · confirms before destructive value-delete / plate-resize / well-clear
+//        · toasts, undo-redo buttons, hint bar, focus rings, tooltips, 96-well legibility
+const APP_VERSION = "1.0.21";
 
 const state = {
   projectName: "Untitled Protocol",
@@ -947,6 +1050,23 @@ const state = {
   axes: [],          // shared across plates
   font: { family: "system", size: "auto", weight: "400" },
 };
+
+//============================================================
+// Toast notifications — lightweight feedback for actions that
+// would otherwise appear to do nothing (save, export, apply…).
+//============================================================
+function toast(message, kind = "ok", ms = 2400) {
+  const host = document.getElementById("toast-host");
+  if (!host) return;
+  const el = document.createElement("div");
+  el.className = "toast" + (kind === "err" ? " err" : "");
+  el.textContent = message;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.classList.add("leaving");
+    setTimeout(() => el.remove(), 220);
+  }, ms);
+}
 function makePlate(type = 24, name = null) {
   const idx = state.plates.length + 1;
   return {
@@ -964,6 +1084,7 @@ function totalSelected() {
   return n;
 }
 
+const AXIS_DND_MIME = "application/x-plate-axis-index";
 let _idCounter = 1;
 function uid(prefix="id") { return prefix + "_" + (_idCounter++) + "_" + Math.random().toString(36).slice(2,7); }
 function paletteColor(i) { return PALETTE[i % PALETTE.length]; }
@@ -978,28 +1099,34 @@ function initLegendDrag() {
   const body = document.getElementById("legend-body");
   const dockBtn = document.getElementById("legend-dock-btn");
 
+  const DRAG_THRESHOLD = 4; // px of movement before a docked legend pops out
+
   function onMouseDown(e, fromBody) {
     if (e.target.closest("button")) return;
     if (e.target.closest(".legend-swatch")) return;
     if (e.button !== 0) return;
 
-    // If docked and dragging from body, convert to floating at current pos
-    if (legend.classList.contains("docked")) {
-      const rect = legend.getBoundingClientRect();
-      const mainRect = document.getElementById("plate-main").getBoundingClientRect();
-      legend.classList.remove("docked");
-      legend.classList.add("floating");
-      legend.style.left = (rect.left - mainRect.left) + "px";
-      legend.style.top = (rect.top - mainRect.top) + "px";
-      legend.style.width = rect.width + "px";
-    }
-
     const rect = legend.getBoundingClientRect();
     _legendDrag = {
       offsetX: e.clientX - rect.left,
       offsetY: e.clientY - rect.top,
+      startX: e.clientX,
+      startY: e.clientY,
+      // A plain click on the docked legend (e.g. to read a label) must not pop it
+      // out of the layout; wait for real movement first.
+      pending: legend.classList.contains("docked"),
     };
-    e.preventDefault();
+    if (!_legendDrag.pending) e.preventDefault();
+  }
+
+  function undockAtCurrentPos() {
+    const rect = legend.getBoundingClientRect();
+    const mainRect = document.getElementById("plate-main").getBoundingClientRect();
+    legend.classList.remove("docked");
+    legend.classList.add("floating");
+    legend.style.left = (rect.left - mainRect.left) + "px";
+    legend.style.top = (rect.top - mainRect.top) + "px";
+    legend.style.width = rect.width + "px";
   }
 
   handle.addEventListener("mousedown", e => onMouseDown(e, false));
@@ -1007,11 +1134,20 @@ function initLegendDrag() {
 
   document.addEventListener("mousemove", e => {
     if (!_legendDrag) return;
+    if (_legendDrag.pending) {
+      const moved = Math.abs(e.clientX - _legendDrag.startX) + Math.abs(e.clientY - _legendDrag.startY);
+      if (moved < DRAG_THRESHOLD) return;
+      undockAtCurrentPos();
+      _legendDrag.pending = false;
+    }
     const mainRect = document.getElementById("plate-main").getBoundingClientRect();
-    let left = e.clientX - mainRect.left - _legendDrag.offsetX;
-    let top = e.clientY - mainRect.top - _legendDrag.offsetY;
-    legend.style.left = left + "px";
-    legend.style.top = top + "px";
+    const pos = clampPanelPos(
+      e.clientX - mainRect.left - _legendDrag.offsetX,
+      e.clientY - mainRect.top - _legendDrag.offsetY,
+      legend, mainRect
+    );
+    legend.style.left = pos.left + "px";
+    legend.style.top = pos.top + "px";
   });
   document.addEventListener("mouseup", () => { _legendDrag = null; });
 
@@ -1114,8 +1250,23 @@ function serializeState() {
     font: state.font,
   };
 }
+// Only accept objects that actually look like a Plate Designer project.
+// Without this, opening an unrelated .json produced a blank 24-well plate,
+// reported success, and overwrote the autosave of the real project.
+function looksLikeProject(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
+  if (Array.isArray(obj.plates)) return true;
+  if (obj.version !== undefined && (obj.wells || obj.plateType)) return true; // v1 file
+  return false;
+}
+// Plate size must be one we can lay out; an unknown type made PLATE_LAYOUTS[type]
+// undefined and every render threw, leaving a blank screen.
+function safePlateType(v) {
+  const n = Number(v);
+  return PLATE_LAYOUTS[n] ? n : 24;
+}
 function loadFromObject(obj) {
-  if (!obj || typeof obj !== "object") return false;
+  if (!looksLikeProject(obj)) return false;
   state.projectName = obj.projectName || "Untitled Protocol";
   state.axes = Array.isArray(obj.axes) ? obj.axes : [];
 
@@ -1123,7 +1274,7 @@ function loadFromObject(obj) {
     state.plates = obj.plates.map(p => ({
       id: p.id || uid("pl"),
       name: p.name || "Plate",
-      type: Number(p.type) || 24,
+      type: safePlateType(p.type),
       wells: (p.wells && typeof p.wells === "object") ? p.wells : {},
       wellMemos: (p.wellMemos && typeof p.wellMemos === "object") ? p.wellMemos : {},
       notes: p.notes || "",
@@ -1135,7 +1286,7 @@ function loadFromObject(obj) {
     state.plates = [{
       id: uid("pl"),
       name: "Plate 1",
-      type: Number(obj.plateType) || 24,
+      type: safePlateType(obj.plateType),
       wells: (obj.wells && typeof obj.wells === "object") ? obj.wells : {},
       wellMemos: {},
       selected: new Set(),
@@ -1170,12 +1321,22 @@ function autosave() {
 // Undo / Redo
 //============================================================
 const MAX_HISTORY = 100;
+const HISTORY_COALESCE_MS = 450;
 let _history = [];
 let _historyIdx = -1;
 let _historyPaused = false;
+let _historyTimer = null;
 
-function pushHistory() {
+// Snapshots are coalesced: every mutation funnels through autosave() → pushHistory(),
+// so typing one character used to burn one undo step and push structural edits out
+// of the 100-entry window. Rapid successive changes now collapse into one step.
+function pushHistory(immediate = false) {
   if (_historyPaused) return;
+  if (_historyTimer) { clearTimeout(_historyTimer); _historyTimer = null; }
+  if (immediate) { commitHistory(); return; }
+  _historyTimer = setTimeout(() => { _historyTimer = null; commitHistory(); }, HISTORY_COALESCE_MS);
+}
+function commitHistory() {
   const snap = JSON.stringify(serializeState());
   // Don't push duplicates
   if (_historyIdx >= 0 && _history[_historyIdx] === snap) return;
@@ -1184,13 +1345,27 @@ function pushHistory() {
   _history.push(snap);
   if (_history.length > MAX_HISTORY) _history.shift();
   _historyIdx = _history.length - 1;
+  updateUndoButtons();
+}
+function updateUndoButtons() {
+  const u = document.getElementById("btn-undo");
+  const r = document.getElementById("btn-redo");
+  if (u) u.disabled = _historyIdx <= 0;
+  if (r) r.disabled = _historyIdx >= _history.length - 1;
+}
+// Commit any pending snapshot so undo/redo act on the state the user can see.
+function flushHistory() {
+  if (_historyTimer) { clearTimeout(_historyTimer); _historyTimer = null; }
+  if (!_historyPaused) commitHistory();
 }
 function undo() {
+  flushHistory();
   if (_historyIdx <= 0) return;
   _historyIdx--;
   restoreFromHistory();
 }
 function redo() {
+  flushHistory();
   if (_historyIdx >= _history.length - 1) return;
   _historyIdx++;
   restoreFromHistory();
@@ -1205,6 +1380,7 @@ function restoreFromHistory() {
     }
   } finally {
     _historyPaused = false;
+    updateUndoButtons();
   }
 }
 function tryRestoreAutosave() {
@@ -1225,6 +1401,9 @@ function pruneWellsFor(p) {
   const valid = new Set();
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) valid.add(wellId(r,c));
   for (const k of Object.keys(p.wells)) if (!valid.has(k)) delete p.wells[k];
+  if (p.wellMemos) {
+    for (const k of Object.keys(p.wellMemos)) if (!valid.has(k)) delete p.wellMemos[k];
+  }
   for (const k of Array.from(p.selected)) if (!valid.has(k)) p.selected.delete(k);
 }
 
@@ -1282,17 +1461,33 @@ function addAxisValue(axisId) {
 function deleteAxisValue(axisId, valueId) {
   const axis = state.axes.find(a => a.id === axisId);
   if (!axis) return;
+  const val = axis.values.find(v => v.id === valueId);
+
+  // This wipes the value from every well on every plate — confirm when data is at stake.
+  let inUse = 0;
+  for (const p of state.plates)
+    for (const w of Object.values(p.wells))
+      if (w[axisId] === valueId) inUse++;
+  if (inUse > 0) {
+    const label = val ? val.label : "この値";
+    if (!confirm(`「${label}」は ${inUse} 個のWellで使われています。\n削除するとそれらのWellから条件が外れます。よろしいですか？`)) return;
+  }
+
   axis.values = axis.values.filter(v => v.id !== valueId);
   for (const p of state.plates)
     for (const w of Object.values(p.wells))
       if (w[axisId] === valueId) delete w[axisId];
   renderAxes(); renderAllPlates(); renderLegend(); autosave();
+  if (inUse > 0) toast(`${inUse} well から条件を外しました`);
 }
 function applyValueToSelection(axisId, valueId) {
-  if (totalSelected() === 0) {
-    alert("先にWellを選択してください。\n（クリック・ドラッグ・行/列ヘッダー・全選択ボタンで選択できます）");
+  const n = totalSelected();
+  if (n === 0) {
+    toast("先にWellを選択してください（クリック / ドラッグ / 行・列ヘッダー）", "err", 3200);
     return;
   }
+  const axis = state.axes.find(a => a.id === axisId);
+  const val = axis && axis.values.find(v => v.id === valueId);
   for (const p of state.plates) {
     for (const wid of p.selected) {
       if (!p.wells[wid]) p.wells[wid] = {};
@@ -1300,14 +1495,22 @@ function applyValueToSelection(axisId, valueId) {
     }
   }
   renderAllPlates(); autosave();
+  toast(`${n} well に「${val ? val.label : "値"}」を適用しました`);
 }
 function clearAxisFromSelection(axisId) {
+  const n = totalSelected();
+  if (n === 0) {
+    toast("先にWellを選択してください", "err");
+    return;
+  }
   for (const p of state.plates) {
     for (const wid of p.selected) {
       if (p.wells[wid]) delete p.wells[wid][axisId];
     }
   }
   renderAllPlates(); autosave();
+  const axis = state.axes.find(a => a.id === axisId);
+  toast(`${n} well から「${axis ? axis.name : "Axis"}」を外しました`);
 }
 
 //============================================================
@@ -1364,13 +1567,50 @@ function clearAllSelection() {
   for (const p of state.plates) updateWellTableHighlights(p);
 }
 function clearSelectedWellsEverywhere() {
+  const n = totalSelected();
+  if (n === 0) {
+    toast("先にWellを選択してください", "err");
+    return;
+  }
+  // Count memos that would be lost so the confirmation is honest about it.
+  let memoCount = 0;
+  for (const p of state.plates)
+    for (const wid of p.selected)
+      if (p.wellMemos && (p.wellMemos[wid] || "").trim()) memoCount++;
+
+  const detail = memoCount ? `\n（うち ${memoCount} 件のWellメモも削除されます）` : "";
+  if (!confirm(`選択中の ${n} well の条件をクリアしますか？${detail}`)) return;
+
   for (const p of state.plates) {
-    for (const wid of p.selected) delete p.wells[wid];
+    for (const wid of p.selected) {
+      delete p.wells[wid];
+      if (p.wellMemos) delete p.wellMemos[wid];
+    }
   }
   renderAllPlates(); autosave();
+  toast(`${n} well をクリアしました`);
 }
 function updateSelectionInfo() {
-  document.getElementById("selection-info").textContent = totalSelected() + " wells selected";
+  const n = totalSelected();
+  // Selection-dependent actions shouldn't look available when there is nothing to act on
+  const clearBtn = document.getElementById("btn-clear-wells");
+  const deselectBtn = document.getElementById("btn-clear-selection");
+  if (clearBtn) clearBtn.disabled = n === 0;
+  if (deselectBtn) deselectBtn.disabled = n === 0;
+
+  const el = document.getElementById("selection-info");
+  if (n === 0) {
+    el.textContent = "未選択";
+    el.classList.remove("active");
+    return;
+  }
+  // With several plates, say which ones the selection spans.
+  const perPlate = state.plates.filter(p => p.selected.size > 0);
+  const suffix = (state.plates.length > 1 && perPlate.length > 0)
+    ? ` / ${perPlate.length} plate`
+    : "";
+  el.textContent = `${n} well 選択中${suffix}`;
+  el.classList.add("active");
 }
 
 //============================================================
@@ -1405,7 +1645,9 @@ function renderAxes() {
     handle.addEventListener("dragstart", e => {
       card.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", String(axisIdx));
+      // Custom MIME type: with "text/plain", dragging selected text out of an
+      // axis value label (e.g. "1 mM") parsed to an index and silently reordered.
+      e.dataTransfer.setData(AXIS_DND_MIME, String(axisIdx));
     });
     handle.addEventListener("dragend", () => {
       card.classList.remove("dragging");
@@ -1441,6 +1683,7 @@ function renderAxes() {
 
     // HTML5 drop target on the whole card
     card.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes(AXIS_DND_MIME)) return; // not an axis drag
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       const rect = card.getBoundingClientRect();
@@ -1454,7 +1697,7 @@ function renderAxes() {
     card.addEventListener("drop", e => {
       e.preventDefault();
       card.classList.remove("drop-above", "drop-below");
-      const fromIdx = parseInt(e.dataTransfer.getData("text/plain"), 10);
+      const fromIdx = parseInt(e.dataTransfer.getData(AXIS_DND_MIME), 10);
       if (Number.isNaN(fromIdx)) return;
       const rect = card.getBoundingClientRect();
       const above = e.clientY < rect.top + rect.height / 2;
@@ -1495,7 +1738,8 @@ function renderAxes() {
       row.appendChild(applyBtn);
 
       const xBtn = document.createElement("button");
-      xBtn.className = "icon"; xBtn.textContent = "×"; xBtn.title = "値を削除";
+      // Marked danger to match the axis-level ×: this deletes the value from every plate.
+      xBtn.className = "icon danger"; xBtn.textContent = "×"; xBtn.title = "この値を削除";
       xBtn.addEventListener("click", () => deleteAxisValue(axis.id, v.id));
       row.appendChild(xBtn);
 
@@ -1594,8 +1838,14 @@ function renderSinglePlate(plate) {
       }
       if (allSame && anyAssigned && v0) { cu[c] = v0; hasC = true; }
     }
+    // An axis with a single value across the WHOLE plate satisfies both tests.
+    // Showing it in both gutters is redundant and wastes SLOT_W + SLOT_H, so
+    // keep only the row gutter in that case.
+    const rowCount = ru.filter(Boolean).length;
+    const colCount = cu.filter(Boolean).length;
+    const uniformEverywhere = hasR && hasC && rowCount === m.rows && colCount === m.cols;
     if (hasR) rowAxes.push({ axis, vals: ru });
-    if (hasC) colAxes.push({ axis, vals: cu });
+    if (hasC && !uniformEverywhere) colAxes.push({ axis, vals: cu });
   }
   const extraLeft = rowAxes.length * SLOT_W;
   const extraTop  = colAxes.length * SLOT_H;
@@ -1625,6 +1875,7 @@ function renderSinglePlate(plate) {
     t.setAttribute("class", "header-label");
     t.setAttribute("font-family", fontFamily);
     t.textContent = String(c + 1);
+    addSvgTitle(t, `列 ${c + 1} をすべて選択（⇧/⌘クリックで追加選択）`);
     t.addEventListener("click", e => {
       const ids = [];
       for (let r = 0; r < m.rows; r++) ids.push(wellId(r, c));
@@ -1641,6 +1892,7 @@ function renderSinglePlate(plate) {
     t.setAttribute("class", "header-label");
     t.setAttribute("font-family", fontFamily);
     t.textContent = ROW_LETTERS[r];
+    addSvgTitle(t, `行 ${ROW_LETTERS[r]} をすべて選択（⇧/⌘クリックで追加選択）`);
     t.addEventListener("click", e => {
       const ids = [];
       for (let c = 0; c < m.cols; c++) ids.push(wellId(r, c));
@@ -1672,8 +1924,11 @@ function renderSinglePlate(plate) {
       const wellData = plate.wells[id] || {};
       const activeAxes = state.axes.filter(a => wellData[a.id]);
       if (activeAxes.length > 0) {
-        // Use a clipPath to keep stripes inside the circle
-        const clipId = "clip_" + id;
+        // Use a clipPath to keep stripes inside the circle.
+        // The id MUST include the plate id: ids are document-global, so with two
+        // plates every `url(#clip_A1)` resolved to plate 1's circle and later
+        // plates lost their colour fills (on screen and in the combined PDF).
+        const clipId = "clip_" + plate.id + "_" + id;
         const clip = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
         clip.setAttribute("id", clipId);
         const clipCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
@@ -1743,10 +1998,30 @@ function renderSinglePlate(plate) {
         g.appendChild(t);
       }
 
+      // Hover tooltip: in-well labels are truncated to ~10 chars, so expose the
+      // full condition set (and memo) via a native SVG <title>.
+      const tipLines = [id];
+      for (const axis of activeAxes) {
+        const v = axis.values.find(vv => vv.id === wellData[axis.id]);
+        if (v) tipLines.push(`${axis.name}: ${v.label}${v.comment ? " — " + v.comment : ""}`);
+      }
+      const wMemo = (plate.wellMemos || {})[id];
+      if (wMemo && wMemo.trim()) tipLines.push("📝 " + wMemo);
+      const titleEl = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      titleEl.textContent = tipLines.join("\n");
+      g.appendChild(titleEl);
+
       // Drag selection events
       g.addEventListener("mousedown", e => {
         e.preventDefault();
-        _drag = { plate, startR: r, startC: c, additive: e.shiftKey || e.metaKey || e.ctrlKey, moved: false };
+        _drag = {
+          plate, startR: r, startC: c,
+          additive: e.shiftKey || e.metaKey || e.ctrlKey,
+          moved: false,
+          // Snapshot the selection at drag start. Merging into the *live* set on
+          // every mouseenter meant shrinking the rubber-band never deselected.
+          base: new Set(plate.selected),
+        };
       });
       g.addEventListener("mouseenter", e => {
         if (!_drag || _drag.plate !== plate) return;
@@ -1758,7 +2033,7 @@ function renderSinglePlate(plate) {
           for (let cc = c1; cc <= c2; cc++)
             ids.push(wellId(rr, cc));
         if (_drag.additive) {
-          const merged = new Set(plate.selected);
+          const merged = new Set(_drag.base);
           ids.forEach(i => merged.add(i));
           setSelectedInPlate(plate, Array.from(merged));
         } else {
@@ -1784,6 +2059,7 @@ function renderSinglePlate(plate) {
     head.setAttribute("font-weight", "600");
     head.setAttribute("fill", "#475569");
     head.textContent = entry.axis.name.length > 8 ? entry.axis.name.slice(0,7)+"…" : entry.axis.name;
+    addSvgTitle(head, entry.axis.name);
     svg.appendChild(head);
 
     for (let r = 0; r < m.rows; r++) {
@@ -1815,6 +2091,7 @@ function renderSinglePlate(plate) {
       t.setAttribute("fill", isDark(v.color) ? "#fff" : "#0f172a");
       const lbl = v.label;
       t.textContent = lbl.length > 9 ? lbl.slice(0,8) + "…" : lbl;
+      addSvgTitle(rect, `${entry.axis.name}: ${lbl}` + (v.comment ? " — " + v.comment : ""));
       svg.appendChild(t);
     }
   });
@@ -1833,6 +2110,7 @@ function renderSinglePlate(plate) {
     head.setAttribute("font-weight", "600");
     head.setAttribute("fill", "#475569");
     head.textContent = entry.axis.name.length > 6 ? entry.axis.name.slice(0,5)+"…" : entry.axis.name;
+    addSvgTitle(head, entry.axis.name);
     svg.appendChild(head);
 
     for (let c = 0; c < m.cols; c++) {
@@ -1864,6 +2142,7 @@ function renderSinglePlate(plate) {
       t.setAttribute("fill", isDark(v.color) ? "#fff" : "#0f172a");
       const lbl = v.label;
       t.textContent = lbl.length > 7 ? lbl.slice(0,6) + "…" : lbl;
+      addSvgTitle(rect, `${entry.axis.name}: ${lbl}` + (v.comment ? " — " + v.comment : ""));
       svg.appendChild(t);
     }
   });
@@ -1871,6 +2150,12 @@ function renderSinglePlate(plate) {
   updateSelectionInfo();
 }
 
+function addSvgTitle(el, text) {
+  if (!text) return;
+  const t = document.createElementNS("http://www.w3.org/2000/svg", "title");
+  t.textContent = text;
+  el.appendChild(t);
+}
 function isDark(hex) {
   if (!hex) return false;
   const c = hex.replace("#","");
@@ -1941,35 +2226,64 @@ function renderLegend() {
 //============================================================
 // Plate management (multi-plate) — stacked layout
 //============================================================
+// Well-table open/filter state lives in the DOM, which renderAllPlates() rebuilds.
+// renderAllPlates runs on Apply, axis edits, font changes, undo/redo and more, so
+// without carrying this across the user's "show all wells" choice snapped back to
+// filtered constantly.
+function captureWellTableUi(container) {
+  const ui = new Map();
+  container.querySelectorAll(".well-table-wrap").forEach(w => {
+    const pid = w.getAttribute("data-plate-table");
+    if (!pid) return;
+    const inner = w.querySelector('[data-table-inner="1"]');
+    const cb = w.querySelector('input[type="checkbox"]');
+    ui.set(pid, {
+      open: !!inner && inner.style.display !== "none",
+      filtered: cb ? cb.checked : true,
+    });
+  });
+  return ui;
+}
+function restoreWellTableUi(container, ui) {
+  for (const [pid, st] of ui) {
+    const wrap = container.querySelector(`.well-table-wrap[data-plate-table="${pid}"]`);
+    if (!wrap) continue;
+    const cb = wrap.querySelector('input[type="checkbox"]');
+    if (cb) cb.checked = st.filtered;
+    if (!st.open) continue;
+    const inner = wrap.querySelector('[data-table-inner="1"]');
+    const arrowEl = wrap.querySelector(".arrow");
+    if (inner) inner.style.display = "";
+    if (arrowEl) arrowEl.className = "arrow open";
+    const plate = state.plates.find(p => p.id === pid);
+    if (plate) refreshWellTable(plate);
+  }
+}
+
 function renderAllPlates() {
   const container = document.getElementById("plates-container");
-  // Remember which well tables were open
-  const openTables = new Set();
-  container.querySelectorAll(".well-table-wrap").forEach(w => {
-    const inner = w.querySelector(".well-table-wrap > div:last-child");
-    if (inner && inner.style.display !== "none") {
-      const pid = w.getAttribute("data-plate-table");
-      if (pid) openTables.add(pid);
-    }
-  });
+  const tableUi = captureWellTableUi(container);
   container.innerHTML = "";
   for (const p of state.plates) {
     container.appendChild(buildPlateBlock(p));
     renderSinglePlate(p);
   }
-  // Re-open previously open well tables
-  for (const pid of openTables) {
-    const wrap = container.querySelector(`.well-table-wrap[data-plate-table="${pid}"]`);
-    if (wrap) {
-      const inner = wrap.querySelector(".well-table-wrap > div:last-child");
-      const arrowEl = wrap.querySelector(".arrow");
-      if (inner) inner.style.display = "";
-      if (arrowEl) arrowEl.className = "arrow open";
-      const plate = state.plates.find(p => p.id === pid);
-      if (plate) refreshWellTable(plate);
-    }
-  }
+  restoreWellTableUi(container, tableUi);
   updateSelectionInfo();
+  updateHintBar();
+}
+
+// The select-then-Apply workflow isn't self-evident, so show a hint until the
+// user has actually assigned something (or dismisses it).
+const HINT_DISMISS_KEY = "plate-protocol-designer:hintDismissed";
+function hintDismissed() {
+  try { return localStorage.getItem(HINT_DISMISS_KEY) === "1"; } catch(_) { return false; }
+}
+function updateHintBar() {
+  const bar = document.getElementById("hint-bar");
+  if (!bar) return;
+  const hasAssignments = state.plates.some(p => Object.keys(p.wells || {}).length > 0);
+  bar.classList.toggle("hidden", hasAssignments || hintDismissed());
 }
 
 function buildPlateBlock(plate) {
@@ -1996,10 +2310,30 @@ function buildPlateBlock(plate) {
     typeSel.appendChild(opt);
   });
   typeSel.addEventListener("change", e => {
-    plate.type = Number(e.target.value);
+    const newType = Number(e.target.value);
+    const prevType = plate.type;
+
+    // Shrinking the plate silently discarded conditions/memos for wells that no
+    // longer exist (96 → 6 drops 90 wells). Warn before losing data.
+    const { rows, cols } = PLATE_LAYOUTS[newType];
+    const valid = new Set();
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) valid.add(wellId(r, c));
+    let losing = 0;
+    for (const k of Object.keys(plate.wells)) if (!valid.has(k)) losing++;
+    for (const k of Object.keys(plate.wellMemos || {})) {
+      if (!valid.has(k) && !plate.wells[k] && (plate.wellMemos[k] || "").trim()) losing++;
+    }
+    if (losing > 0 &&
+        !confirm(`${prevType} well → ${newType} well に変更すると、範囲外になる ${losing} well の条件・メモが削除されます。\nよろしいですか？`)) {
+      e.target.value = String(prevType); // revert the <select>
+      return;
+    }
+
+    plate.type = newType;
     plate.selected.clear();
-    renderSinglePlate(plate);
+    renderAllPlates();   // re-render so the Well Memos table reflects the new layout
     autosave();
+    if (losing > 0) toast(`${losing} well のデータを削除しました`);
   });
   header.appendChild(typeSel);
 
@@ -2095,6 +2429,7 @@ function buildPlateBlock(plate) {
   toggle.appendChild(toggleLabel);
 
   const tableInner = document.createElement("div");
+  tableInner.setAttribute("data-table-inner", "1"); // stable hook for capture/restore
   tableInner.style.display = "none";
   toggle.addEventListener("click", () => {
     const open = tableInner.style.display === "none";
@@ -2200,7 +2535,8 @@ function refreshWellTable(plate) {
         plate.wellMemos[wid] = e.target.value;
         autosave();
       });
-      memoInput.addEventListener("change", () => pushHistory());
+      // Leaving the field commits the memo as its own undo step.
+      memoInput.addEventListener("change", () => pushHistory(true));
       tdMemo.appendChild(memoInput);
       tr.appendChild(tdMemo);
 
@@ -2214,11 +2550,52 @@ function refreshWellTable(plate) {
       tbody.appendChild(tr);
     }
   }
+  if (!tbody.children.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 3;
+    td.className = "empty-msg";
+    td.style.padding = "12px 10px";
+    td.textContent = filterActive
+      ? "条件またはメモのあるWellはまだありません。Wellを選択して左の「Apply」で条件を適用してください。"
+      : "このプレートにWellがありません。";
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
   table.appendChild(tbody);
 }
 
 function initNotesDrag(panel, handle, container, plate) {
+  // NOTE: listeners are attached to `document` only while a drag is active and
+  // removed on mouseup. buildPlateBlock() runs on every renderAllPlates(), so
+  // permanently-attached document listeners would accumulate without bound.
   let drag = null;
+
+  const onMove = e => {
+    if (!drag) return;
+    const containerRect = container.getBoundingClientRect();
+    const pos = clampPanelPos(
+      e.clientX - containerRect.left - drag.offsetX,
+      e.clientY - containerRect.top - drag.offsetY,
+      panel, containerRect
+    );
+    panel.style.left = pos.left + "px";
+    panel.style.top = pos.top + "px";
+  };
+  const onUp = () => {
+    if (!drag) return;
+    drag = null;
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    plate.notesPos = {
+      floating: true,
+      left: parseFloat(panel.style.left) || 0,
+      top: parseFloat(panel.style.top) || 0,
+      width: parseFloat(panel.style.width) || 240,
+    };
+    autosave();
+  };
+
   handle.addEventListener("mousedown", e => {
     if (e.target.closest("button")) return;
     if (e.button !== 0) return;
@@ -2239,27 +2616,24 @@ function initNotesDrag(panel, handle, container, plate) {
       offsetX: e.clientX - rect.left,
       offsetY: e.clientY - rect.top,
     };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
     e.preventDefault();
   });
-  document.addEventListener("mousemove", e => {
-    if (!drag) return;
-    const containerRect = container.getBoundingClientRect();
-    const left = e.clientX - containerRect.left - drag.offsetX;
-    const top = e.clientY - containerRect.top - drag.offsetY;
-    panel.style.left = left + "px";
-    panel.style.top = top + "px";
-  });
-  document.addEventListener("mouseup", () => {
-    if (!drag) return;
-    drag = null;
-    plate.notesPos = {
-      floating: true,
-      left: parseFloat(panel.style.left) || 0,
-      top: parseFloat(panel.style.top) || 0,
-      width: parseFloat(panel.style.width) || 240,
-    };
-    autosave();
-  });
+}
+
+// Keep a floating panel reachable: never let it be dragged so far that its
+// drag handle leaves the visible area of its container.
+function clampPanelPos(left, top, panel, containerRect) {
+  const KEEP = 40; // px of the panel that must stay inside
+  const w = panel.offsetWidth || 240;
+  const minLeft = -(w - KEEP);
+  const maxLeft = Math.max(minLeft, containerRect.width - KEEP);
+  const maxTop = Math.max(0, containerRect.height - KEEP);
+  return {
+    left: Math.round(Math.min(Math.max(left, minLeft), maxLeft)),
+    top: Math.round(Math.min(Math.max(top, 0), maxTop)),
+  };
 }
 
 function addPlate() {
@@ -2317,23 +2691,40 @@ async function exportPNG() {
   const lineH = 15;
 
   // Pre-compute plate images
+  // The on-screen SVG may be LARGER than plateMetrics() because renderSinglePlate
+  // expands the viewBox (with a negative origin) to fit the row/column
+  // "uniform condition" labels. Always use the SVG's own viewBox/width/height so
+  // the PNG keeps the correct aspect ratio and nothing gets clipped.
   const plateData = [];
   for (const p of state.plates) {
     const svg = document.querySelector(`svg.plate[data-plate-id="${p.id}"]`);
     if (!svg) continue;
-    const clone = svg.cloneNode(true);
     const m = plateMetrics(p.type);
+    const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    const hasVB = vb.length === 4 && vb.every(n => Number.isFinite(n));
+    const vbX = hasVB ? vb[0] : 0;
+    const vbY = hasVB ? vb[1] : 0;
+    const drawW = hasVB ? vb[2] : (Number(svg.getAttribute("width")) || m.width);
+    const drawH = hasVB ? vb[3] : (Number(svg.getAttribute("height")) || m.height);
+
+    const clone = cloneSvgForExport(svg);
     const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    bg.setAttribute("x", 0); bg.setAttribute("y", 0);
-    bg.setAttribute("width", m.width); bg.setAttribute("height", m.height);
+    bg.setAttribute("x", vbX); bg.setAttribute("y", vbY);
+    bg.setAttribute("width", drawW); bg.setAttribute("height", drawH);
     bg.setAttribute("fill", "#ffffff");
     clone.insertBefore(bg, clone.firstChild);
     const xml = new XMLSerializer().serializeToString(clone);
     const svg64 = btoa(unescape(encodeURIComponent(xml)));
-    const img = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = "data:image/svg+xml;base64," + svg64; });
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("プレート画像の生成に失敗しました: " + p.name));
+      i.src = "data:image/svg+xml;base64," + svg64;
+    });
     const noteLines = wrapText(p.notes || "", notesW - 16, "12px -apple-system, sans-serif");
-    plateData.push({ plate: p, img, m, noteLines });
+    plateData.push({ plate: p, img, m, drawW, drawH, noteLines });
   }
+  if (plateData.length === 0) { toast("出力できるプレートがありません", "err"); return; }
 
   // Legend lines for right panel
   const legendBlocks = state.axes.map(axis => {
@@ -2349,16 +2740,19 @@ async function exportPNG() {
   // Compute overall canvas size
   const hasNotes = plateData.some(d => d.noteLines.length > 0);
   const leftColW = hasNotes ? (notesW + notesGap) : 0;
-  const maxPlateW = Math.max(...plateData.map(d => d.m.width), 300);
+  const maxPlateW = Math.max(...plateData.map(d => d.drawW), 300);
   const rightColW = legendBlocks.length ? (legendGap + legendW) : 0;
   const contentW = leftColW + maxPlateW + rightColW;
   const canvasW = contentW + pad * 2;
 
   let totalH = titleH;
   for (const d of plateData) {
-    const plateH = Math.max(d.m.height, d.noteLines.length * lineH + 30);
+    const plateH = Math.max(d.drawH, d.noteLines.length * lineH + 30);
     totalH += 22 + plateH + plateGap;
   }
+  // The legend is drawn in the right column starting at the first plate's top;
+  // make sure the canvas is tall enough for it even with a single small plate.
+  totalH = Math.max(totalH, titleH + legendTotalH + plateGap);
   totalH += projH + pad;
   const canvasH = totalH + pad;
 
@@ -2375,9 +2769,12 @@ async function exportPNG() {
   ctx.font = "600 18px -apple-system, sans-serif";
   ctx.textBaseline = "top";
   ctx.fillText(state.projectName, pad, pad);
+  // Measure with the TITLE font, before switching to the smaller one — measuring
+  // afterwards under-reported the width and printed the date over the title.
+  const titleW = ctx.measureText(state.projectName).width;
   ctx.fillStyle = "#64748b";
   ctx.font = "12px -apple-system, sans-serif";
-  ctx.fillText(new Date().toLocaleDateString(), pad + ctx.measureText(state.projectName + "  ").width + 10, pad + 4);
+  ctx.fillText(new Date().toLocaleDateString(), pad + titleW + 14, pad + 4);
 
   let y = pad + titleH;
   const plateStartY = y;
@@ -2415,10 +2812,10 @@ async function exportPNG() {
       }
     }
 
-    // Plate SVG (center)
-    ctx.drawImage(d.img, pad + leftColW, y, d.m.width, d.m.height);
+    // Plate SVG (center) — drawn at its true size so the aspect ratio is kept
+    ctx.drawImage(d.img, pad + leftColW, y, d.drawW, d.drawH);
 
-    const plateH = Math.max(d.m.height, (d.noteLines.length * lineH + 30));
+    const plateH = Math.max(d.drawH, (d.noteLines.length * lineH + 30));
     y += plateH + plateGap;
   }
 
@@ -2471,13 +2868,59 @@ async function exportPNG() {
   }
 
   canvas.toBlob(blob => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = (state.projectName || "plates") + ".png";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, exportBaseName() + ".png");
+    toast("PNGを書き出しました");
   });
+}
+
+// Anchor-based download. The anchor must be in the document and the object URL
+// must be revoked on a later tick — revoking synchronously after click() on a
+// detached anchor can abort the download in non-Chromium browsers.
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 5000);
+}
+
+// Shared "<project name>_YYYYMMDD_HHMM" stem for PNG / PDF exports.
+function exportBaseName() {
+  const d = new Date();
+  const p2 = n => String(n).padStart(2, "0");
+  const ts = d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate())
+           + "_" + p2(d.getHours()) + p2(d.getMinutes());
+  return (state.projectName || "plates") + "_" + ts;
+}
+
+// The plate SVG is styled by the host document's stylesheet (svg.plate .well-base,
+// .header-label, .well-label). Once the SVG is serialized into a data: URI (PNG) or
+// inlined into a new document (PDF), those rules — and the CSS custom properties they
+// use — are gone, so wells rendered as solid BLACK discs and headers lost their
+// centering. Both exporters embed this literal-colour copy instead.
+// Selection rings are deliberately omitted: selection is transient UI state, not
+// part of the protocol being exported.
+const EXPORT_SVG_CSS = `
+  .header-label { font-size: 14px; font-weight: 600; fill: #6b7280; text-anchor: middle; dominant-baseline: middle; }
+  .well-base { fill: #ffffff; stroke: #a8b1bf; stroke-width: 1.5; }
+  .well-label { fill: #1f2937; text-anchor: middle; }
+`;
+
+// Clone a live plate SVG into a standalone, self-styled document fragment.
+function cloneSvgForExport(svg) {
+  const clone = svg.cloneNode(true);
+  clone.removeAttribute("style");
+  // Drop the on-screen selection highlight
+  clone.querySelectorAll(".well-base.selected").forEach(el => el.setAttribute("class", "well-base"));
+  const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  styleEl.textContent = EXPORT_SVG_CSS;
+  clone.insertBefore(styleEl, clone.firstChild);
+  // Preserve the font stack, which also lived only in an inline style on the live node
+  clone.setAttribute("font-family", FONT_FAMILIES[state.font.family] || FONT_FAMILIES.system);
+  return clone;
 }
 
 // Utility: word-wrap text to fit a given pixel width
@@ -2519,7 +2962,9 @@ function computeLegendLines() {
 function exportPDF() {
   const plateBlocksArr = state.plates.map(p => {
     const svgEl = document.querySelector(`svg.plate[data-plate-id="${p.id}"]`);
-    const xml = svgEl ? new XMLSerializer().serializeToString(svgEl) : "";
+    // cloneSvgForExport embeds the plate styling; the print document has no
+    // access to this page's stylesheet or its CSS variables.
+    const xml = svgEl ? new XMLSerializer().serializeToString(cloneSvgForExport(svgEl)) : "";
     const notesHtml = (p.notes || "").trim()
       ? `<div class="notes-panel">
            <div class="notes-header">SAMPLE NOTES</div>
@@ -2586,14 +3031,7 @@ function exportPDF() {
        </div>`
     : "";
 
-  const now = new Date();
-  const ts = now.getFullYear()
-    + String(now.getMonth() + 1).padStart(2, "0")
-    + String(now.getDate()).padStart(2, "0")
-    + "_"
-    + String(now.getHours()).padStart(2, "0")
-    + String(now.getMinutes()).padStart(2, "0");
-  const pdfTitle = state.projectName + "_" + ts;
+  const pdfTitle = exportBaseName();
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escapeHtml(pdfTitle)}</title>
     <style>
@@ -2673,7 +3111,8 @@ function escapeHtml(s) {
 // Uses File System Access API when available so save & load
 // share the same directory (default: Downloads).
 //============================================================
-let _lastDirHandle = null;     // Remembered between save/load to keep them in sync
+let _lastFileHandle = null;    // Last saved/opened file — used as `startIn` so the
+                               // next dialog opens in that file's directory
 let _projectDirHandle = null;  // User-chosen "project folder" persisted in IndexedDB
 let _baseName = null;          // Filename base after first save or after load (no .json, no _revN)
 let _revCount = 0;             // Next save's revision number (0 = no suffix)
@@ -2738,6 +3177,7 @@ async function pickProjectFolder() {
     await setStoredDirHandle(handle);
     _projectDirHandle = handle;
     updateProjectFolderIndicator();
+    toast("プロジェクトフォルダを設定しました: " + handle.name);
     return handle;
   } catch (err) {
     if (err && err.name === "AbortError") return null;
@@ -2746,23 +3186,27 @@ async function pickProjectFolder() {
   }
 }
 
+// IMPORTANT: only *query* here, never requestPermission(). requestPermission()
+// consumes the transient user activation that showSaveFilePicker/showOpenFilePicker
+// also require, so prompting first made the picker throw SecurityError and the save
+// silently fell back to the browser's download folder.
 async function ensureProjectFolderPermission(mode = "readwrite") {
   if (!_projectDirHandle) return null;
   try {
     const q = await _projectDirHandle.queryPermission({ mode });
     if (q === "granted") return _projectDirHandle;
-    const r = await _projectDirHandle.requestPermission({ mode });
-    if (r === "granted") return _projectDirHandle;
   } catch (_) {}
   return null;
 }
 
-// Resolve the directory to start the file picker in.
-// Priority: project folder (with permission) → last-used → Downloads.
+// Resolve where the file picker should start.
+// Priority: project folder (with permission) → last saved/opened file → Downloads.
+// `startIn` accepts a directory handle, a file handle (opens its directory),
+// or one of the well-known names such as "downloads".
 async function resolveStartDir(mode = "readwrite") {
   const pf = await ensureProjectFolderPermission(mode);
   if (pf) return pf;
-  if (_lastDirHandle) return _lastDirHandle;
+  if (_lastFileHandle) return _lastFileHandle;
   return "downloads";
 }
 
@@ -2770,9 +3214,26 @@ async function clearProjectFolder() {
   _projectDirHandle = null;
   await clearStoredDirHandle();
   updateProjectFolderIndicator();
+  toast("フォルダ設定を解除しました");
 }
 
 async function changeProjectFolder() {
+  // The folder button click is a user activation, so this is the right place to
+  // (re-)request permission — after a browser restart the stored handle comes back
+  // as "prompt" and the picker path can no longer ask for it.
+  if (_projectDirHandle) {
+    try {
+      if (await _projectDirHandle.queryPermission({ mode: "readwrite" }) !== "granted") {
+        const r = await _projectDirHandle.requestPermission({ mode: "readwrite" });
+        if (r === "granted") {
+          updateProjectFolderIndicator();
+          toast("フォルダへのアクセスを再許可しました: " + _projectDirHandle.name);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
   // If already set, ask whether to change/clear
   if (_projectDirHandle) {
     const choice = confirm(
@@ -2828,15 +3289,15 @@ async function saveJSON() {
       const writable = await handle.createWritable();
       await writable.write(data);
       await writable.close();
-      // Remember the directory for next time
-      try {
-        const parent = await handle.getParent?.();
-        if (parent) _lastDirHandle = parent;
-      } catch(_) {}
+      // Remember the file itself: `startIn` accepts a file handle and opens the
+      // dialog in that file's directory, which keeps save & load in sync.
+      // (FileSystemFileHandle has no getParent() — that is not a standard API.)
+      _lastFileHandle = handle;
       // Adopt the actual saved filename as the new base for future revisions
       const parsed = parseLoadedFilename(handle.name || filename);
       _baseName = parsed.base;
       _revCount = parsed.rev + 1;
+      toast("保存しました: " + (handle.name || filename));
       return true;
     } catch (err) {
       if (err && err.name === "AbortError") return false; // user cancelled
@@ -2846,17 +3307,12 @@ async function saveJSON() {
   }
 
   // Fallback: triggers browser default download folder
-  const blob = new Blob([data], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(new Blob([data], { type: "application/json" }), filename);
   // We can't know what name the user actually chose; bump using suggested
   const parsed = parseLoadedFilename(filename);
   _baseName = parsed.base;
   _revCount = parsed.rev + 1;
+  toast("保存しました: " + filename);
   return true;
 }
 
@@ -2870,10 +3326,8 @@ async function openJSON() {
       opts.startIn = await resolveStartDir("read");
       const [handle] = await window.showOpenFilePicker(opts);
       const file = await handle.getFile();
-      try {
-        const parent = await handle.getParent?.();
-        if (parent) _lastDirHandle = parent;
-      } catch(_) {}
+      // Remember the file so the next dialog opens in the same directory.
+      _lastFileHandle = handle;
       loadJSONFile(file);
       return;
       // (loadJSONFile sets _baseName / _revCount from file.name)
@@ -2896,9 +3350,10 @@ function loadJSONFile(file) {
         const parsed = parseLoadedFilename(file.name);
         _baseName = parsed.base;
         _revCount = parsed.rev + 1;
-        autosave(); pushHistory();
+        autosave(); pushHistory(true);
+        toast("読み込みました: " + file.name);
       } else {
-        alert("ファイルを読み込めませんでした。");
+        alert("このファイルは Plate Designer のプロジェクトではないようです。\n読み込みを中止しました（現在の内容はそのままです）。");
       }
     } catch (err) {
       alert("JSONの読み込みに失敗しました: " + err.message);
@@ -2923,7 +3378,14 @@ async function newProject() {
   if (hasContent) {
     const choice = confirm("現在の内容を保存しますか？\n\n[OK] 保存してから新規作成\n[キャンセル] 保存しないで続行（破棄するか中止を選択できます）");
     if (choice) {
-      await saveJSON();
+      // If the save dialog was cancelled, abort — otherwise the unsaved project
+      // is destroyed (state reset + autosave overwritten + history cleared)
+      // even though no file was ever written.
+      const saved = await saveJSON();
+      if (!saved) {
+        toast("保存がキャンセルされたため、新規作成を中止しました", "err", 3600);
+        return;
+      }
     } else {
       const proceed = confirm("保存せずに新規作成しますか？\n現在の内容は失われます。");
       if (!proceed) return;
@@ -2950,11 +3412,12 @@ async function newProject() {
   renderAxes();
   renderAllPlates();
   renderLegend();
-  autosave();
-  // Reset history with the fresh state
+  // Reset history so the blank project is the base undo step
   _history = [];
   _historyIdx = -1;
-  pushHistory();
+  autosave();
+  pushHistory(true);
+  toast("新規プロジェクトを作成しました");
 }
 
 //============================================================
@@ -2962,6 +3425,12 @@ async function newProject() {
 //============================================================
 document.getElementById("btn-add-axis").addEventListener("click", addAxis);
 document.getElementById("btn-add-plate").addEventListener("click", addPlate);
+document.getElementById("btn-undo").addEventListener("click", undo);
+document.getElementById("btn-redo").addEventListener("click", redo);
+document.getElementById("hint-close").addEventListener("click", () => {
+  try { localStorage.setItem(HINT_DISMISS_KEY, "1"); } catch(_) {}
+  document.getElementById("hint-bar").classList.add("hidden");
+});
 document.getElementById("btn-select-all").addEventListener("click", selectAllEverywhere);
 document.getElementById("btn-clear-selection").addEventListener("click", clearAllSelection);
 document.getElementById("btn-clear-wells").addEventListener("click", clearSelectedWellsEverywhere);
@@ -2980,8 +3449,20 @@ document.getElementById("file-input").addEventListener("change", e => {
   const f = e.target.files[0]; if (f) loadJSONFile(f);
   e.target.value = "";
 });
-document.getElementById("btn-export-png").addEventListener("click", exportPNG);
-document.getElementById("btn-export-pdf").addEventListener("click", exportPDF);
+document.getElementById("btn-export-png").addEventListener("click", () => {
+  // Surface failures instead of leaving the button looking dead
+  Promise.resolve().then(exportPNG).catch(err => {
+    console.error(err);
+    toast(err && err.message ? err.message : "PNG出力に失敗しました", "err", 4000);
+  });
+});
+document.getElementById("btn-export-pdf").addEventListener("click", () => {
+  try { exportPDF(); }
+  catch (err) {
+    console.error(err);
+    toast("PDF出力に失敗しました", "err", 4000);
+  }
+});
 
 document.getElementById("font-family").addEventListener("change", e => {
   state.font.family = e.target.value; renderAllPlates(); autosave();
@@ -3008,8 +3489,25 @@ document.getElementById("popover-hex-input").addEventListener("keydown", e => {
 });
 
 // Keyboard shortcuts
+function isTextEntry(el) {
+  if (!el) return false;
+  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
+}
 window.addEventListener("keydown", e => {
-  if (e.key === "Escape") { clearAllSelection(); return; }
+  const inText = isTextEntry(e.target);
+  const popoverOpen = document.getElementById("color-popover").classList.contains("open");
+
+  if (e.key === "Escape") {
+    // The popover has its own Escape handler; don't also nuke the well selection.
+    if (popoverOpen) return;
+    if (inText) { e.target.blur(); return; }
+    clearAllSelection();
+    return;
+  }
+  // Inside a text field, leave ⌘Z / ⌘⇧Z to the browser's native text undo —
+  // otherwise typing in a memo or note cannot be undone character by character.
+  if (inText) return;
+
   // Undo: Cmd+Z (Mac) or Ctrl+Z (Win)
   if (e.key === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
     e.preventDefault();
@@ -3041,7 +3539,7 @@ document.getElementById("project-notes").value = state.projectNotes || "";
 document.getElementById("version-badge").textContent = "v" + APP_VERSION;
 renderAll();
 // Seed initial history snapshot
-pushHistory();
+pushHistory(true);
 
 // Restore previously chosen project folder (handle persists in IndexedDB)
 (async () => {

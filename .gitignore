@@ -3,3 +3,9 @@ node_modules/
 *.log
 .vscode/
 .idea/
+.claude/
+
+# Saved protocol files (experiment data) — keep out of the public repo.
+# Filenames follow the MMDDYY / <name>_revN convention used by the app.
+*.json
+!package.json
