@@ -32,9 +32,34 @@ async function openApp() {
   w.$ = q => w.document.querySelector(q);
   w.$$ = q => [...w.document.querySelectorAll(q)];
   w.type = (el, v, ev = "input") => { el.value = v; el.dispatchEvent(new w.Event(ev, { bubbles: true })); };
+  w.Element.prototype.setPointerCapture = () => {}; // made-up events have no pointer to capture
+  w.selected = () => w.eval("state.plates.map(p => [...p.selected].sort())");
+  w.labels = () => w.serializeState().axes.map(a => a.values.map(v => v.label));
+  // { A1: "Ctrl", … } for one axis of the first plate
+  w.layout = axis => { const s = w.serializeState(), a = s.axes[axis || 0];
+    return Object.fromEntries(Object.entries(s.plates[0].wells).filter(([, x]) => x[a.id]).map(([well, x]) => [well, a.values.find(v => v.id === x[a.id]).label])); };
   w.assigned = () => w.serializeState().plates.map(p => Object.values(p.wells).filter(x => Object.keys(x).length).length);
   return w;
 }
+// press / move / release / cancel at the centre of a well, or `dx` well widths beside it
+function pointerOn(w, svg, id = 7) {
+  const fire = type => (well, more = {}, dx = 0) => {
+    const b = svg.querySelector(`g[data-well="${well}"] .well-base`).getBoundingClientRect();
+    const e = new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, isPrimary: id === 7, button: 0, buttons: type === "pointerup" ? 0 : 1,
+      clientX: b.left + b.width * (0.5 + dx), clientY: b.top + b.height / 2, ...more });
+    svg.dispatchEvent(e); return e;
+  };
+  return { press: fire("pointerdown"), move: fire("pointermove"), release: fire("pointerup"), cancel: fire("pointercancel") };
+}
+const pasteInto = async (w, text, { assign, order, axis = 0 } = {}) => {
+  w.$$(".axis-card")[axis].querySelectorAll(".axis-actions button").forEach(b => b.textContent === "まとめて貼り付け" && b.click());
+  w.type(w.$("#paste-text"), text);
+  if (assign !== undefined && w.$("#paste-assign").checked !== assign) w.$("#paste-assign").click();
+  if (order) w.type(w.$("#paste-order"), order);
+  const summary = w.$("#paste-summary").innerText;
+  w.$("#paste-ok").click(); await sleep(0);
+  return summary;
+};
 async function pixels(dataUrl) {
   const img = new Image(); img.src = dataUrl; await img.decode();
   const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
@@ -151,6 +176,118 @@ test("the whole plate is visible beside the conditions at laptop and tablet widt
     }
   }
   for (const b of w.$$("#axes-panel button")) assert(b.getBoundingClientRect().right <= w.$("#axes-panel").getBoundingClientRect().right, `「${b.title || b.textContent}」 sticks out of the panel`);
+  Object.assign(frame.style, { width: "787px", height: "1000px" }); await sleep(30); // iPad, upright
+  for (const i of w.$$(".value-label")) assert(i.clientWidth >= 120, `a condition name gets only ${i.clientWidth}px`);
+  const rows = w.$$(".axis-value").map(r => new Set([...r.children].map(e => { const b = e.getBoundingClientRect(); return Math.round((b.top + b.bottom) / 2 / 8); })).size);
+  eq(rows, [2, 2], "lines per condition");
+});
+
+test("dragging selects a rectangle, growing and shrinking; a tap toggles one well", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, filled(24))]));
+  const svg = w.$("svg.plate"), p = pointerOn(w, svg), a1 = svg.querySelector('g[data-well="A1"]');
+  p.press("A1"); p.move("B3"); eq(w.selected(), [["A1", "A2", "A3", "B1", "B2", "B3"]], "grown");
+  p.move("A2"); eq(w.selected(), [["A1", "A2"]], "shrunk"); p.release("A2"); eq(w.selected(), [["A1", "A2"]], "released");
+  p.move("D6"); eq(w.selected(), [["A1", "A2"]], "moving on after release");
+  assert(a1.isConnected, "selecting rebuilt the plate, which loses the element under a finger");
+  eq(svg.querySelectorAll(".well-base.selected").length, 2, "wells drawn as selected");
+  p.press("C3"); p.release("C3"); eq(w.selected(), [["C3"]], "tap"); p.press("C3"); p.release("C3"); eq(w.selected(), [[]], "tap again");
+  p.press("B2", {}, 0.52); p.move("B4"); p.release("B4"); eq(w.selected(), [["B2", "B3", "B4"]], "started in the gap beside B2");
+});
+test("a cancelled drag, or a second finger, puts the selection back", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})]));
+  const svg = w.$("svg.plate"), p = pointerOn(w, svg), second = pointerOn(w, svg, 8);
+  p.press("D6"); p.release("D6"); p.press("A1"); p.move("B2"); p.cancel("B2"); eq(w.selected(), [["D6"]], "cancelled");
+  p.press("A1"); p.move("B2"); second.press("C3"); p.move("C4"); p.release("C4"); eq(w.selected(), [["D6"]], "second finger");
+});
+test("追加選択 adds to the selection like ⇧ does", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})]));
+  const p = pointerOn(w, w.$("svg.plate")), add = w.$("#btn-add-selection");
+  p.press("A1"); p.release("A1"); add.click(); eq(add.getAttribute("aria-pressed"), "true", "pressed");
+  p.press("C1"); p.move("C2"); p.release("C2"); eq(w.selected(), [["A1", "C1", "C2"]], "button");
+  add.click(); p.press("D1"); p.release("D1"); eq(w.selected(), [["D1"]], "button off");
+  p.press("D3", { shiftKey: true }); p.release("D3"); eq(w.selected(), [["D1", "D3"]], "⇧");
+});
+test("a finger on the wells does not scroll, a finger beside them does", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, filled(24))]));
+  const svg = w.$("svg.plate"), box = svg.getBoundingClientRect(), well = svg.querySelector('g[data-well="B2"]').getBoundingClientRect();
+  const touch = (clientX, clientY, n = 1) => { const e = new w.Event("touchstart", { bubbles: true, cancelable: true });
+    e.touches = Array(n).fill({ clientX, clientY }); svg.dispatchEvent(e); return e.defaultPrevented; };
+  eq([touch(well.left + 9, well.top + 9), touch(box.left + 4, box.top + 4), touch(well.left + 9, well.top + 9, 2)], [true, false, false], "scrolling suppressed");
+});
+test("the whole header cell selects its row or column", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})]));
+  const hits = w.$$("svg.plate .header-hit"); eq(hits.length, 10, "6 columns + 4 rows");
+  hits[1].dispatchEvent(new w.MouseEvent("click", { bubbles: true })); eq(w.selected(), [["A2", "B2", "C2", "D2"]], "column 2");
+  hits[7].dispatchEvent(new w.MouseEvent("click", { bubbles: true, shiftKey: true })); eq(w.selected()[0].length, 9, "plus row B");
+});
+test("pasting a list adds each name once, with its comment, and keeps what is there", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, { A1: { d: "d1" } })]));
+  const summary = await pasteInto(w, 'Ctrl\tuntreated\r\nDrugB\t10 µM\r\n\r\n"Drug ""C"""\t"two\nlines"\r\nDrugB\t\r\n');
+  assert(summary.includes("2 個追加") && summary.includes("1 個は、既にある"), summary);
+  eq(w.labels(), [["Ctrl", "DrugA", "DrugB", 'Drug "C"']], "names");
+  const v = w.serializeState().axes[0].values; eq(v.map(x => x.comment || ""), ["", "", "10 µM", "two lines"], "comments");
+  eq(w.layout(), { A1: "Ctrl" }, "wells"); eq(new Set(v.map(x => x.color)).size, 4, "distinct colours");
+});
+test("a long list gets a different colour for every name", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(96, {})]));
+  await pasteInto(w, Array.from({ length: 96 }, (_, i) => "S" + (i + 1)).join("\n"));
+  const c = w.serializeState().axes[0].values.map(v => v.color); eq([c.length, new Set(c).size], [98, 98], "values, colours");
+  assert(c.every(x => /^#[0-9a-f]{6}$/.test(x)), "not a hex colour");
+});
+test("a pasted list goes to the selected wells in order, across or down; a blank line skips a well", async () => {
+  for (const [order, want] of [["row", { A1: "a", A2: "b", B2: "a" }], ["col", { A1: "a", B1: "b", B2: "a" }]]) {
+    const w = await openApp(); w.loadFromObject(project([plate(24, {})])); w.eval('setSelectedInPlate(state.plates[0], ["B2","A2","B1","A1"])');
+    const summary = await pasteInto(w, "a\nb\n\na\nextra", { assign: true, order });
+    eq(w.layout(), want, order); assert(summary.includes("5 行") && summary.includes("4 ウェル"), summary); assert(w.labels()[0].includes("extra"), "unplaced name lost");
+  }
+});
+test("pasting a plate map fills the wells in the same arrangement", async () => {
+  const w = await openApp(), want = { A1: "x", A3: "y", B2: "x" };
+  const paste = async (text, type = 24, select = []) => { w.loadFromObject(project([plate(type, {})])); w.eval(`setSelectedInPlate(state.plates[0], ${JSON.stringify(select)})`); return pasteInto(w, text); };
+  await paste("x\t\ty\n\tx\t"); eq(w.layout(), want, "bare");
+  await paste("\t1\t2\t3\nA\tx\t\ty\nB\t\tx\t"); eq(w.layout(), want, "with 1,2,3 / A,B headings");
+  await paste("\t1\t2\t3\t4\nA\tx\t\ty\t", "slide4"); eq(w.layout(), { A1: "x", A3: "y" }, "headings on a one-row slide");
+  await paste("1\t2\t3\t4\t5\t6\n7\t8\t9\t10\t11\t12"); eq(w.layout().A1 + w.layout().B1, "17", "samples numbered from 1 are not headings");
+  const summary = await paste("p\tq\tr\ns\tt\tu", 24, ["C5", "D6"]); eq(w.layout(), { C5: "p", C6: "q", D5: "s", D6: "t" }, "from the selection"); assert(summary.includes("はみ出す 2"), summary);
+});
+test("a multi-line paste into a name field opens the dialog; cancelling changes nothing; one undo takes it back", async () => {
+  const w = await openApp(); w.openFromHost(project([plate(24, {})])); const before = JSON.stringify(w.serializeState());
+  const paste = text => { const e = new w.Event("paste", { bubbles: true, cancelable: true }); e.clipboardData = { getData: () => text }; w.$(".value-label").dispatchEvent(e); return e.defaultPrevented; };
+  eq([paste("DrugB\r\n"), w.$("#paste-dialog").open], [false, false], "a single cell is an ordinary paste");
+  eq([paste("DrugB\nDrugC"), w.$("#paste-dialog").open, w.$("#paste-text").value], [true, true, "DrugB\nDrugC"], "several cells");
+  w.$("#paste-cancel").click(); await sleep(0); eq(JSON.stringify(w.serializeState()), before, "after cancel");
+  await pasteInto(w, "DrugB\nDrugC"); eq(w.labels()[0].length, 4, "added"); w.undo(); eq(JSON.stringify(w.serializeState()), before, "after undo");
+});
+test("the untouched Value 1 / Value 2 of a new axis make room for pasted names", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})])); w.addAxis(); await pasteInto(w, "1 mM\n2 mM", { axis: 1 });
+  eq(w.labels()[1], ["1 mM", "2 mM"], "names");
+});
+const KNOWN = [{ axis: "Drug", label: "Dex", color: "#123456" }, { axis: "Time", label: "24 h", color: "#00aa00" }, { axis: "Drug", label: "dex", color: "#ffffff" }, { axis: "Axis 1", label: "Value 1", color: "#ff0000" }];
+test("a condition used before gets its latest colour back, unless a colour was picked by hand", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})])); w.setKnownConditions(KNOWN);
+  const values = () => w.serializeState().axes[0].values, rename = (i, label) => { const el = w.$$(".value-label")[i]; w.type(el, label); w.type(el, label, "change"); };
+  rename(1, "Dex"); eq(values()[1].color, "#2563eb", "a colour from an older file is left alone");
+  w.addAxisValue("d"); rename(2, "DEX"); eq(values()[2].color, "#123456", "new value");
+  assert(w.$(`.axis-swatch[data-value="${values()[2].id}"]`).style.backgroundColor === "rgb(18, 52, 86)", "swatch not repainted");
+  w.addAxisValue("d"); w.eval('pickValueColor(state.axes[0].values[3], "#abcdef")'); rename(3, "24 h"); eq(values()[3].color, "#abcdef", "hand-picked");
+  w.addAxisValue("d"); rename(4, "dex "); eq(new Set(values().map(v => v.color)).size, 5, "two values share a colour");
+});
+test("known names are suggested, same axis first, without the ones already there", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})])); const field = w.$(".value-label"); field.focus();
+  w.setKnownConditions([{ axis: "Time", label: "24 h", color: "#00aa00" }, { axis: "Drug", label: "ctrl", color: "#123456" }, ...KNOWN]);
+  assert(field.isConnected, "the field being typed in was replaced");
+  eq([...field.list.options].map(o => o.value), ["Dex", "24 h"], "names"); eq([...w.$(".axis-name").list.options].map(o => o.value), ["Time", "Drug"], "axes");
+});
+test("the condition table lists every used well and can be read back", async () => {
+  const w = await openApp(), a = AXES(); a[0].values[1].label = 'Drug "A"\tx'; a.push({ id: "t", name: "Time", values: [{ id: "t1", label: "24 h", color: RED }] });
+  const p = plate(24, { B2: { d: "d2", t: "t1" }, A1: { d: "d1" } }); p.wellMemos = { C3: "spare" }; w.loadFromObject(project([p], a));
+  const want = [["Well", "Drug", "Time", "Memo"], ["A1", "Ctrl", "", ""], ["B2", 'Drug "A"\tx', "24 h", ""], ["C3", "", "", "spare"]]; eq(w.conditionsTable(), want, "table");
+  let text; const readBack = how => eq(w.eval("parseTsv")(text), want.map(r => r.map(c => c.replace("\t", " "))), how);
+  Object.defineProperty(w.navigator, "clipboard", { value: { writeText: async t => { text = t; } }, configurable: true }); await w.copyConditions(); readBack("copied text");
+  Object.defineProperty(w.navigator, "clipboard", { value: undefined }); text = "";
+  w.document.execCommand = () => { const b = w.document.activeElement; text = b.value.slice(b.selectionStart, b.selectionEnd); return true; };
+  await w.copyConditions(); readBack("copied from a plain http:// address"); eq(w.$$("body > textarea").length, 0, "leftover field");
+  w.loadFromObject(project([plate(24, {})])); eq(w.conditionsTable(), [], "empty plate");
 });
 
 const list = document.getElementById("list"); window.results = [];

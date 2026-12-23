@@ -76,6 +76,15 @@
   }
   button.danger:hover:not(:disabled) { background: #fef2f2; }
   button.icon { padding: 4px 8px; font-size: 12px; }
+  button { touch-action: manipulation; } /* no double-tap zoom while tapping Apply repeatedly */
+  #btn-add-selection { display: none; }
+  @media (any-pointer: coarse) { #btn-add-selection { display: inline-block; } }
+  #btn-add-selection[aria-pressed="true"] {
+    background: #dbeafe;
+    border-color: var(--accent);
+    color: var(--accent-hover);
+    font-weight: 600;
+  }
   #btn-undo, #btn-redo {
     font-size: 15px;
     line-height: 1;
@@ -246,6 +255,9 @@
     border-color: var(--accent);
     outline: none;
   }
+  /* the ▼ of a field with suggestions would cut off the names; typing still opens the list */
+  #axes-list input::-webkit-calendar-picker-indicator { display: none !important; }
+  #axes-list input::-webkit-list-button { display: none !important; }
   .axis-value button.apply-btn {
     padding: 3px 8px;
     font-size: 11px;
@@ -256,11 +268,12 @@
   .axis-value button.apply-btn:hover { background: var(--accent-hover); }
   .axis-card .axis-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-top: 8px;
   }
   .axis-card .axis-actions button {
-    flex: 1;
+    flex: 1 0 auto; /* wrap whole buttons, not the words inside them */
     font-size: 12px;
     padding: 4px 6px;
   }
@@ -453,6 +466,7 @@
     border-bottom: 1px solid var(--border);
     cursor: move;
     user-select: none;
+    touch-action: none;
     font-size: 10px;
     color: var(--muted);
     font-weight: 600;
@@ -563,7 +577,9 @@
      below that .plate-svg-wrap scrolls. */
   svg.plate {
     display: block;
+    -webkit-user-select: none;
     user-select: none;
+    -webkit-touch-callout: none;
     width: 100%;
     height: auto;
     max-width: var(--plate-w);
@@ -578,9 +594,10 @@
     fill: var(--muted);
     text-anchor: middle;
     dominant-baseline: middle;
-    cursor: pointer;
+    pointer-events: none;
   }
-  svg.plate .header-label:hover { fill: var(--accent); }
+  svg.plate .header-hit { cursor: pointer; }
+  @media (hover: hover) { svg.plate .header-hit:hover + .header-label { fill: var(--accent); } }
   svg.plate .well-base {
     fill: #ffffff;
     stroke: var(--border-strong);
@@ -602,6 +619,8 @@
     position: relative;
   }
   #legend {
+    -webkit-user-select: none;
+    user-select: none; /* its body is a drag grip */
     min-width: 180px;
     max-width: 360px;
     background: #fafbfc;
@@ -626,6 +645,7 @@
     display: none;
     cursor: move;
     user-select: none;
+    touch-action: none;
     padding: 6px 10px;
     background: #eef2f7;
     border-bottom: 1px solid var(--border);
@@ -780,6 +800,34 @@
     width: 80px;
   }
 
+  /* paste dialog */
+  dialog {
+    width: min(560px, calc(100vw - 32px));
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+    color: var(--text);
+  }
+  dialog::backdrop { background: rgba(15,23,42,0.35); }
+  #paste-dialog form { display: flex; flex-direction: column; gap: 12px; }
+  #paste-dialog h2 { margin: 0; font-size: 15px; }
+  #paste-dialog p { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  #paste-text {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre;
+    resize: vertical;
+  }
+  .paste-assign { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 30px; font-size: 13px; }
+  .paste-assign select { padding: 3px 8px; font-size: 12px; }
+  #paste-summary { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.7; }
+  #paste-summary:empty { display: none; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
   /* first-run hint bar */
   #hint-bar {
     display: flex;
@@ -875,6 +923,10 @@
     .plate-body { flex-direction: column-reverse; align-items: stretch; }
     .plate-notes-panel.docked { width: auto; }
     .plate-notes { min-height: 64px; }
+    /* A condition's name gets the first line to itself; its buttons join the comment. */
+    .axis-value input.value-label { flex-basis: calc(100% - 32px); }
+    .axis-value .axis-value-comment { flex: 1; width: auto; min-width: 0; padding-left: 6px; }
+    .axis-value button { order: 1; }
   }
   /* Phones: one column, and the page scrolls as a whole. */
   @media (max-width: 760px) {
@@ -912,6 +964,7 @@
   <button id="btn-save">保存 (JSON)</button>
   <button id="btn-load">読込 (JSON)</button>
   <input type="file" id="file-input" accept="application/json" style="display:none">
+  <button id="btn-copy-table" title="ウェルごとの条件を、Excelに貼れる表としてコピーします">条件表をコピー</button>
   <button id="btn-export-png">PNG出力</button>
   <button id="btn-export-pdf" class="primary">PDF出力</button>
 </header>
@@ -939,6 +992,7 @@
       <div class="toolbar-group">
         <button id="btn-select-all">全選択</button>
         <button id="btn-clear-selection">選択解除</button>
+        <button id="btn-add-selection" aria-pressed="false" title="オンの間は、いまの選択に足していきます（⇧/⌘クリックと同じ）">追加選択</button>
       </div>
       <div class="divider"></div>
       <div class="toolbar-group">
@@ -1005,6 +1059,28 @@
     </div>
   </section>
 </main>
+
+<datalist id="known-axes"></datalist>
+
+<dialog id="paste-dialog" aria-labelledby="paste-title">
+  <form method="dialog">
+    <h2 id="paste-title"></h2>
+    <p>Excelで範囲をコピーして貼り付けてください。1行が1つの条件になり、2列目はコメントになります。3列以上の表は、プレートの並びとして読み取ります。</p>
+    <textarea id="paste-text" rows="9" spellcheck="false" aria-label="貼り付ける内容" placeholder="Ctrl&#10;DrugA&#10;DrugB"></textarea>
+    <div class="paste-assign">
+      <label><input type="checkbox" id="paste-assign"> <span id="paste-assign-label"></span></label>
+      <select id="paste-order" aria-label="割り当てる向き">
+        <option value="row">横方向（A1, A2, A3…）</option>
+        <option value="col">縦方向（A1, B1, C1…）</option>
+      </select>
+    </div>
+    <ul id="paste-summary" aria-live="polite"></ul>
+    <div class="dialog-actions">
+      <button type="button" id="paste-cancel">キャンセル</button>
+      <button id="paste-ok" class="primary">貼り付ける</button>
+    </div>
+  </form>
+</dialog>
 
 <div id="toast-host" aria-live="polite" aria-atomic="true"></div>
 
@@ -1101,7 +1177,13 @@ const FONT_FAMILIES = {
 //        · ⌘Z after a host opens a plate returns to that plate, not to an empty design
 //        · layout: the plate scales to fit (labels never below 7px), conditions stay beside
 //          it down to tablet width, one vertical scroller with a sticky toolbar
-const APP_VERSION = "1.0.22";
+// 1.0.23 · まとめて貼り付け: a list (name, comment) or a whole plate map from Excel, optionally
+//          assigned to the selected wells in order
+//        · condition names are suggested as you type, and a known one gets its last colour
+//        · wells can be selected by dragging a finger or pen; 追加選択 stands in for ⇧/⌘
+//        · 条件表をコピー: the well table as tab-separated text
+//        · a click on the sample-notes handle no longer pops the panel out of the layout
+const APP_VERSION = "1.0.23";
 
 const state = {
   projectName: "Untitled Protocol",
@@ -1146,69 +1228,52 @@ function totalSelected() {
 const AXIS_DND_MIME = "application/x-plate-axis-index";
 let _idCounter = 1;
 function uid(prefix="id") { return prefix + "_" + (_idCounter++) + "_" + Math.random().toString(36).slice(2,7); }
-function paletteColor(i) { return PALETTE[i % PALETTE.length]; }
 
 //============================================================
-// Legend drag
+// Floating panels (legend, sample notes)
 //============================================================
-let _legendDrag = null;
+// Drag `panel` around `container` by any of `grips`. A docked panel pops out only after real
+// movement: a click or tap on it (to read or focus something) must not disturb the layout.
+function makePanelDraggable(panel, grips, container, onDrop) {
+  const POP_OUT = 4; // px
+  for (const grip of grips) grip.addEventListener("pointerdown", down => {
+    if (!down.isPrimary || down.button !== 0 || down.target.closest("button, .legend-swatch")) return;
+    // A finger or pen on the panel's content scrolls; only the handle (touch-action: none) drags.
+    if (down.pointerType !== "mouse" && getComputedStyle(grip).touchAction !== "none") return;
+    const at = panel.getBoundingClientRect();
+    const move = e => {
+      if (e.pointerId !== down.pointerId) return;
+      if (panel.classList.contains("docked")) {
+        if (Math.abs(e.clientX - down.clientX) + Math.abs(e.clientY - down.clientY) < POP_OUT) return;
+        panel.classList.replace("docked", "floating");
+        panel.style.width = at.width + "px";
+      }
+      const box = container.getBoundingClientRect();
+      const pos = clampPanelPos(e.clientX - box.left - (down.clientX - at.left),
+                                e.clientY - box.top - (down.clientY - at.top), panel, box);
+      panel.style.left = pos.left + "px";
+      panel.style.top = pos.top + "px";
+    };
+    // Attached per drag: plate blocks are rebuilt constantly, permanent ones would pile up.
+    const end = e => {
+      if (e.pointerId !== down.pointerId) return;
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", end);
+      if (panel.classList.contains("floating")) onDrop?.();
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+  });
+}
+
 function initLegendDrag() {
   const legend = document.getElementById("legend");
   const handle = document.getElementById("legend-drag-handle");
   const body = document.getElementById("legend-body");
   const dockBtn = document.getElementById("legend-dock-btn");
-
-  const DRAG_THRESHOLD = 4; // px of movement before a docked legend pops out
-
-  function onMouseDown(e, fromBody) {
-    if (e.target.closest("button")) return;
-    if (e.target.closest(".legend-swatch")) return;
-    if (e.button !== 0) return;
-
-    const rect = legend.getBoundingClientRect();
-    _legendDrag = {
-      offsetX: e.clientX - rect.left,
-      offsetY: e.clientY - rect.top,
-      startX: e.clientX,
-      startY: e.clientY,
-      // A plain click on the docked legend (e.g. to read a label) must not pop it
-      // out of the layout; wait for real movement first.
-      pending: legend.classList.contains("docked"),
-    };
-    if (!_legendDrag.pending) e.preventDefault();
-  }
-
-  function undockAtCurrentPos() {
-    const rect = legend.getBoundingClientRect();
-    const mainRect = document.getElementById("plate-main").getBoundingClientRect();
-    legend.classList.remove("docked");
-    legend.classList.add("floating");
-    legend.style.left = (rect.left - mainRect.left) + "px";
-    legend.style.top = (rect.top - mainRect.top) + "px";
-    legend.style.width = rect.width + "px";
-  }
-
-  handle.addEventListener("mousedown", e => onMouseDown(e, false));
-  body.addEventListener("mousedown", e => onMouseDown(e, true));
-
-  document.addEventListener("mousemove", e => {
-    if (!_legendDrag) return;
-    if (_legendDrag.pending) {
-      const moved = Math.abs(e.clientX - _legendDrag.startX) + Math.abs(e.clientY - _legendDrag.startY);
-      if (moved < DRAG_THRESHOLD) return;
-      undockAtCurrentPos();
-      _legendDrag.pending = false;
-    }
-    const mainRect = document.getElementById("plate-main").getBoundingClientRect();
-    const pos = clampPanelPos(
-      e.clientX - mainRect.left - _legendDrag.offsetX,
-      e.clientY - mainRect.top - _legendDrag.offsetY,
-      legend, mainRect
-    );
-    legend.style.left = pos.left + "px";
-    legend.style.top = pos.top + "px";
-  });
-  document.addEventListener("mouseup", () => { _legendDrag = null; });
+  makePanelDraggable(legend, [handle, body], document.getElementById("plate-main"));
 
   dockBtn.addEventListener("click", () => {
     legend.classList.remove("floating");
@@ -1275,7 +1340,7 @@ function normalizeHex(c) {
   if (c.length === 4) c = "#" + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
   return /^#[0-9a-fA-F]{6}$/.test(c) ? c : "#000000";
 }
-document.addEventListener("click", e => {
+document.addEventListener("pointerdown", e => { // not "click": a finger on a well makes none
   const pop = document.getElementById("color-popover");
   if (!pop.classList.contains("open")) return;
   if (!pop.contains(e.target)) closeColorPopover();
@@ -1493,19 +1558,110 @@ function pruneWellsFor(p) {
 }
 
 //============================================================
+// Condition names and colours
+//============================================================
+// NFKC so that "µM" typed on different keyboards (U+00B5 / U+03BC) is one name.
+const normLabel = s => String(s ?? "").normalize("NFKC").trim();
+const conditionKey = s => normLabel(s).toLowerCase();
+const isPlaceholder = label => /^(Value|Axis) \d+$/.test(label);
+
+// Conditions used before, most recent first: [{ axis, label, color }]. A host page passes in
+// what its own records hold; standalone, this browser remembers them on save, export and open.
+let _known = [];
+let _knownColor = new Map(); // conditionKey -> the colour last used for it
+const KNOWN_KEY = "plate-protocol-designer:conditions";
+function setKnownConditions(list) {
+  _known = list.filter(k => normLabel(k?.label) && !isPlaceholder(k.label) && /^#[0-9a-f]{6}$/i.test(k.color));
+  _knownColor = new Map();
+  for (const k of _known) if (!_knownColor.has(conditionKey(k.label))) _knownColor.set(conditionKey(k.label), k.color.toLowerCase());
+  refreshSuggestions();
+}
+function rememberConditions() {
+  if (EMBEDDED) return;
+  const seen = new Set();
+  const merged = [...state.axes.flatMap(a => a.values.map(v => ({ axis: a.name, label: v.label, color: v.color }))), ..._known]
+    .filter(k => { const id = JSON.stringify([conditionKey(k.axis), conditionKey(k.label)]); return !seen.has(id) && seen.add(id); })
+    .slice(0, 500);
+  try { localStorage.setItem(KNOWN_KEY, JSON.stringify(merged)); } catch (_) {}
+  setKnownConditions(merged);
+}
+// Fills the <datalist>s in place, so it is safe while someone is typing in the panel.
+function refreshSuggestions() {
+  const fill = (id, names) => {
+    const seen = new Set();
+    document.getElementById(id).replaceChildren(...names
+      .filter(n => { const k = conditionKey(n); return k && !isPlaceholder(n) && !seen.has(k) && seen.add(k); })
+      .map(n => Object.assign(document.createElement("option"), { value: n })));
+  };
+  fill("known-axes", _known.map(k => k.axis));
+  for (const axis of state.axes) {
+    // Names used under the same axis name come first; those this axis already has are left out.
+    const own = new Set(axis.values.map(v => conditionKey(v.label))), same = conditionKey(axis.name);
+    const rest = _known.filter(k => !own.has(conditionKey(k.label)));
+    fill("known-" + axis.id, [...rest.filter(k => conditionKey(k.axis) === same), ...rest].map(k => k.label));
+  }
+}
+// A colour no other value of this axis has: the base palette, then the presets (minus the
+// greys, which look like an empty well), then evenly spread hues for very long lists.
+function freeColor(axis) {
+  const used = new Set(axis.values.map(v => v.color));
+  const start = Math.max(0, state.axes.indexOf(axis)) * 3;
+  const base = PALETTE.map((_, i) => PALETTE[(start + i) % PALETTE.length]);
+  const pick = [...base, ...PRESET_COLORS.slice(0, 32)].find(c => !used.has(c));
+  if (pick) return pick;
+  for (let i = 0; ; i++) {
+    const c = hslHex(i * 137.508 % 360, 0.6, 0.4 + (i % 3) * 0.13);
+    if (!used.has(c)) return c;
+  }
+}
+function hslHex(h, s, l) {
+  const f = n => { const k = (n + h / 30) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return "#" + [0, 8, 4].map(n => Math.round(f(n) * 255).toString(16).padStart(2, "0")).join("");
+}
+// `auto` marks a colour nobody picked by hand; only those are ever changed for the user.
+function newValue(axis, label) {
+  const known = _knownColor.get(conditionKey(label));
+  const color = known && !axis.values.some(v => v.color === known) ? known : freeColor(axis);
+  return { id: uid("v"), label, color, auto: true };
+}
+// Give a renamed condition the colour it had last time.
+function adoptKnownColor(axis, v) {
+  const color = v.auto && _knownColor.get(conditionKey(v.label));
+  if (!color || color === v.color) return false;
+  const rival = axis.values.find(o => o !== v && o.color === color);
+  if (rival) {
+    if (!rival.auto || _knownColor.get(conditionKey(rival.label)) === color) return false;
+    rival.color = v.color; // trade, so both stay distinct
+  }
+  v.color = color;
+  return true;
+}
+function pickValueColor(v, color) {
+  v.color = color;
+  delete v.auto;
+  repaintColors();
+  autosave();
+}
+// Recolours in place: this runs when a name field loses the focus, and rebuilding the panels
+// would throw away the field the user has just clicked into.
+function repaintColors() {
+  const byId = new Map(state.axes.flatMap(a => a.values).map(v => [v.id, v]));
+  for (const el of document.querySelectorAll(".axis-swatch, .cond-chip")) {
+    const v = byId.get(el.dataset.value);
+    el.style.backgroundColor = v.color;
+    if (el.matches(".cond-chip")) el.style.color = isDark(v.color) ? "#fff" : "#0f172a";
+  }
+  for (const p of state.plates) renderSinglePlate(p);
+  renderLegend();
+}
+
+//============================================================
 // Axis operations
 //============================================================
 function addAxis() {
-  const idx = state.axes.length;
-  const axis = {
-    id: uid("ax"),
-    name: "Axis " + (idx + 1),
-    values: [
-      { id: uid("v"), label: "Value 1", color: paletteColor(idx*3) },
-      { id: uid("v"), label: "Value 2", color: paletteColor(idx*3 + 1) },
-    ],
-  };
+  const axis = { id: uid("ax"), name: "Axis " + (state.axes.length + 1), values: [] };
   state.axes.push(axis);
+  for (const label of ["Value 1", "Value 2"]) axis.values.push(newValue(axis, label));
   renderAxes(); renderAllPlates(); renderLegend(); autosave();
 }
 function deleteAxis(axisId) {
@@ -1536,12 +1692,143 @@ function reorderAxis(fromIdx, toIdx) {
 function addAxisValue(axisId) {
   const axis = state.axes.find(a => a.id === axisId);
   if (!axis) return;
-  axis.values.push({
-    id: uid("v"),
-    label: "Value " + (axis.values.length + 1),
-    color: paletteColor(axis.values.length + state.axes.indexOf(axis)*3),
-  });
+  axis.values.push(newValue(axis, "Value " + (axis.values.length + 1)));
   renderAxes(); renderLegend(); autosave();
+}
+
+// ── Pasting a list or a plate map from Excel ──
+// Rows of cells as Excel puts them on the clipboard: tab-separated, quoted when a cell itself
+// contains a tab, a line break or a quote.
+function parseTsv(text, quotes = true) {
+  const src = text.replace(/\r\n?/g, "\n"), rows = [[""]];
+  let quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const row = rows[rows.length - 1], last = row.length - 1, ch = src[i];
+    if (quoted) {
+      if (ch !== '"') row[last] += ch;
+      else if (src[i + 1] === '"') { row[last] += '"'; i++; }
+      else quoted = false;
+    }
+    else if (ch === '"' && quotes && row[last] === "") quoted = true;
+    else if (ch === "\t") row.push("");
+    else if (ch === "\n") rows.push([""]);
+    else row[last] += ch;
+  }
+  if (quoted) return parseTsv(text, false); // a lone quote typed by hand, not Excel quoting
+  const cells = rows.map(r => r.map(c => c.replace(/\s+/g, " ").trim()));
+  while (cells.length && cells[cells.length - 1].every(c => !c)) cells.pop();
+  return cells;
+}
+// The 1,2,3… / A,B,C… headings of a plate map, when they were copied along. Samples are often
+// numbered 1,2,3… themselves, so a heading only counts as one if the block would otherwise not
+// fit the plate, or if both headings are there.
+function dropHeadings(rows, size) {
+  const counting = cells => cells.length > 1 && cells.every((c, i) => Number(c) === i + 1);
+  const lettered = rs => rs.length > 0 && rs.every((r, i) => r[0].toUpperCase() === ROW_LETTERS[i]);
+  const [first, ...rest] = rows;
+  if (lettered(rest) && counting(first.slice(1))) return rest.map(r => r.slice(1));
+  if (lettered(rows) && first.length === size.cols + 1) return rows.map(r => r.slice(1));
+  if (counting(first) && rows.length === size.rows + 1) return rest;
+  return rows;
+}
+const cellOf = well => ({ r: ROW_LETTERS.indexOf(well[0]), c: Number(well.slice(1)) - 1 });
+// The untouched "Value 1 / Value 2" of a new axis make room for the real names.
+const settledValues = axis => axis.values.filter(v => !isPlaceholder(v.label) || v.comment
+  || state.plates.some(p => Object.values(p.wells).some(w => w[axis.id] === v.id)));
+
+// What a paste would do: the dialog describes it, applyPaste() carries it out. One or two
+// columns are a list (name, comment); three or more can only be a plate map, which goes where
+// the selection starts, or to A1.
+function planPaste(axis, text, assign, order) {
+  const rows = parseTsv(text), isMap = rows.some(r => r.length > 2);
+  const plan = { isMap, fresh: [], reused: 0, targets: [], outside: 0, lines: rows.length, wells: 0, origin: null };
+  const items = [], place = (plate, well, label) => { if (label) plan.targets.push({ plate, well, label }); };
+  if (isMap) {
+    const plate = state.plates.find(p => p.selected.size) ?? state.plates[0], size = layoutOf(plate.type);
+    const from = plate.selected.size ? [...plate.selected].map(cellOf) : [{ r: 0, c: 0 }];
+    const r0 = Math.min(...from.map(a => a.r)), c0 = Math.min(...from.map(a => a.c));
+    plan.origin = { plate, well: wellId(r0, c0) };
+    dropHeadings(rows, size).forEach((cells, i) => cells.forEach((label, j) => {
+      const fits = r0 + i < size.rows && c0 + j < size.cols;
+      if (fits) place(plate, wellId(r0 + i, c0 + j), label);
+      else if (label) { plan.outside++; return; }
+      items.push([label, ""]);
+    }));
+  } else {
+    const wells = state.plates.flatMap(plate => [...plate.selected].map(cellOf)
+      .sort((a, b) => order === "col" ? a.c - b.c || a.r - b.r : a.r - b.r || a.c - b.c)
+      .map(({ r, c }) => [plate, wellId(r, c)]));
+    plan.wells = wells.length;
+    rows.forEach(([label, comment = ""], i) => {
+      items.push([label, comment]);
+      if (wells[i]) place(...wells[i], label);
+    });
+  }
+  const existing = new Set(settledValues(axis).map(v => normLabel(v.label))), reused = new Set(), fresh = new Map();
+  for (const [label, comment] of items) {
+    const key = normLabel(label);
+    if (!key) continue;
+    if (existing.has(key)) reused.add(key);
+    else if (!fresh.has(key)) fresh.set(key, { label, comment });
+    else fresh.get(key).comment ||= comment;
+  }
+  plan.fresh = [...fresh.values()];
+  plan.reused = reused.size;
+  if (!assign) plan.targets = [];
+  return plan;
+}
+function applyPaste(axis, plan) {
+  axis.values = settledValues(axis);
+  for (const { label, comment } of plan.fresh) {
+    const v = newValue(axis, label);
+    if (comment) v.comment = comment;
+    axis.values.push(v);
+  }
+  const idOf = new Map(axis.values.map(v => [normLabel(v.label), v.id]));
+  for (const { plate, well, label } of plan.targets) (plate.wells[well] ??= {})[axis.id] = idOf.get(normLabel(label));
+  renderAxes(); renderAllPlates(); renderLegend(); autosave();
+}
+function openPasteDialog(axis, text = "") {
+  const $ = id => document.getElementById("paste-" + id), dialog = $("dialog"), selected = totalSelected();
+  let plan;
+  const describe = () => {
+    const read = () => planPaste(axis, $("text").value, $("assign").checked, $("order").value);
+    plan = read();
+    if (plan.isMap !== dialog.classList.contains("map")) {
+      dialog.classList.toggle("map", plan.isMap);
+      $("assign").checked = plan.isMap; // a map says where everything goes, a list does not
+      plan = read();
+    }
+    const { isMap, fresh, reused, targets, outside, lines, wells, origin } = plan, assign = $("assign").checked;
+    $("assign").disabled = !isMap && !selected;
+    $("assign-label").textContent = isMap ? `「${origin.plate.name}」の ${origin.well} から、表と同じ並びで割り当てる`
+      : selected ? `選択中の ${selected} ウェルに、上から順に割り当てる`
+      : "ウェルを選んでから開くと、上から順に割り当てられます";
+    $("order").hidden = isMap || !assign;
+    const notes = [], names = fresh.map(f => f.label);
+    if (names.length) notes.push(`新しい条件を ${names.length} 個追加します: ${names.slice(0, 6).join("、")}${names.length > 6 ? ` ほか ${names.length - 6} 個` : ""}`);
+    if (reused) notes.push(`${reused} 個は、既にある条件を使います`);
+    if (assign) notes.push(`${targets.length} ウェルに割り当てます`);
+    if (outside) notes.push(`プレートからはみ出す ${outside} セルは使いません`);
+    if (assign && !isMap && lines !== wells) notes.push(`貼り付けは ${lines} 行、選択は ${wells} ウェルです。余ったほうはそのままです`);
+    $("summary").replaceChildren(...notes.map(n => Object.assign(document.createElement("li"), { textContent: n })));
+    $("ok").disabled = !fresh.length && !targets.length;
+  };
+  $("title").textContent = `「${axis.name}」に条件をまとめて貼り付け`;
+  $("text").value = text;
+  $("assign").checked = false;
+  dialog.classList.remove("map");
+  dialog.oninput = describe;
+  dialog.onsubmit = () => {
+    applyPaste(axis, plan);
+    const done = [];
+    if (plan.fresh.length) done.push(`${plan.fresh.length} 個の条件を追加しました`);
+    if (plan.targets.length) done.push(`${plan.targets.length} ウェルに割り当てました`);
+    toast(done.join("。"));
+  };
+  describe();
+  dialog.showModal();
+  $("text").focus();
 }
 function deleteAxisValue(axisId, valueId) {
   const axis = state.axes.find(a => a.id === axisId);
@@ -1607,9 +1894,7 @@ function setSelectedInPlate(plate, ids, additive=false) {
     plate.selected.clear();
   }
   for (const id of ids) plate.selected.add(id);
-  renderSinglePlate(plate);
-  updateSelectionInfo();
-  updateWellTableHighlights(plate);
+  paintSelection(plate);
 }
 function toggleWell(plate, id, additive=false) {
   if (additive) {
@@ -1619,7 +1904,12 @@ function toggleWell(plate, id, additive=false) {
     if (plate.selected.size === 1 && plate.selected.has(id)) plate.selected.clear();
     else { plate.selected.clear(); plate.selected.add(id); }
   }
-  renderSinglePlate(plate);
+  paintSelection(plate);
+}
+// Selection only changes a class, so the SVG is not rebuilt (and a finger keeps its target).
+function paintSelection(plate) {
+  svgOf(plate)?.querySelectorAll("g[data-well]").forEach(g =>
+    g.querySelector(".well-base").classList.toggle("selected", plate.selected.has(g.dataset.well)));
   updateSelectionInfo();
   updateWellTableHighlights(plate);
 }
@@ -1642,14 +1932,11 @@ function selectAllEverywhere() {
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++)
         p.selected.add(wellId(r, c));
+    paintSelection(p);
   }
-  renderAllPlates(); updateSelectionInfo();
-  for (const p of state.plates) updateWellTableHighlights(p);
 }
 function clearAllSelection() {
-  for (const p of state.plates) p.selected.clear();
-  renderAllPlates(); updateSelectionInfo();
-  for (const p of state.plates) updateWellTableHighlights(p);
+  for (const p of state.plates) { p.selected.clear(); paintSelection(p); }
 }
 function clearSelectedWellsEverywhere() {
   const n = totalSelected();
@@ -1758,6 +2045,9 @@ function renderAxes() {
 
     const nameInp = document.createElement("input");
     nameInp.type = "text"; nameInp.className = "axis-name"; nameInp.value = axis.name;
+    nameInp.setAttribute("list", "known-axes"); nameInp.autocomplete = "off";
+    nameInp.addEventListener("focus", () => { if (isPlaceholder(axis.name)) nameInp.select(); });
+    nameInp.addEventListener("change", refreshSuggestions);
     nameInp.addEventListener("input", e => { axis.name = e.target.value; renderLegend(); autosave(); });
     head.appendChild(nameInp);
     const delBtn = document.createElement("button");
@@ -1791,6 +2081,9 @@ function renderAxes() {
     });
 
     // values
+    const names = document.createElement("datalist");
+    names.id = "known-" + axis.id;
+    card.appendChild(names);
     const valsWrap = document.createElement("div");
     valsWrap.className = "axis-values";
     for (const v of axis.values) {
@@ -1799,21 +2092,32 @@ function renderAxes() {
 
       const swatch = document.createElement("div");
       swatch.className = "axis-swatch";
+      swatch.dataset.value = v.id;
       swatch.style.background = v.color;
       swatch.title = "クリックで色を変更";
       swatch.addEventListener("click", e => {
         e.stopPropagation();
-        openColorPopover(swatch, v.color, (newColor) => {
-          v.color = newColor;
-          swatch.style.background = newColor;
-          renderAllPlates(); renderLegend(); autosave();
-        });
+        openColorPopover(swatch, v.color, color => pickValueColor(v, color));
       });
       row.appendChild(swatch);
 
       const labelInp = document.createElement("input");
       labelInp.type = "text"; labelInp.className = "value-label"; labelInp.value = v.label;
+      labelInp.setAttribute("list", names.id); labelInp.autocomplete = "off";
+      labelInp.addEventListener("focus", () => { if (isPlaceholder(v.label)) labelInp.select(); });
       labelInp.addEventListener("input", e => { v.label = e.target.value; renderAllPlates(); renderLegend(); autosave(); });
+      labelInp.addEventListener("change", () => {
+        refreshSuggestions();
+        if (!adoptKnownColor(axis, v)) return;
+        repaintColors(); autosave();
+        toast(`「${v.label}」を前回と同じ色にしました`);
+      });
+      labelInp.addEventListener("paste", e => {
+        const text = e.clipboardData.getData("text/plain");
+        if (!/[\t\r\n]/.test(text.trim())) return; // one cell: an ordinary paste
+        e.preventDefault();
+        openPasteDialog(axis, text);
+      });
       row.appendChild(labelInp);
 
       const applyBtn = document.createElement("button");
@@ -1847,6 +2151,11 @@ function renderAxes() {
     addValBtn.textContent = "+ 値を追加";
     addValBtn.addEventListener("click", () => addAxisValue(axis.id));
     actions.appendChild(addValBtn);
+    const pasteBtn = document.createElement("button");
+    pasteBtn.textContent = "まとめて貼り付け";
+    pasteBtn.title = "Excelの列や、プレートの形の表を貼り付けます";
+    pasteBtn.addEventListener("click", () => openPasteDialog(axis));
+    actions.appendChild(pasteBtn);
     const clearBtn = document.createElement("button");
     clearBtn.textContent = "選択からこのAxisを外す";
     clearBtn.addEventListener("click", () => clearAxisFromSelection(axis.id));
@@ -1855,6 +2164,7 @@ function renderAxes() {
 
     root.appendChild(card);
   });
+  refreshSuggestions();
 }
 
 //============================================================
@@ -1892,11 +2202,61 @@ function wellCenter(r, c, m) {
   return { cx, cy };
 }
 
-let _drag = null; // { plate, startR, startC, additive }
+// ── Selecting wells by pointing (mouse, finger, pen) ──
+let _addToSelection = false; // 追加選択 button: what ⇧/⌘ do, for devices without a keyboard
+const isAdditive = e => e.shiftKey || e.metaKey || e.ctrlKey || _addToSelection;
+const svgOf = plate => document.querySelector(`svg.plate[data-plate-id="${plate.id}"]`);
+
+function initWellPointer(svg, plate) {
+  // Row/column at a screen position; outside the grid null, or the nearest cell with `clamp`.
+  // From coordinates rather than from the element hit: a touch stays bound to the element it
+  // started on, and the gaps between wells belong to the grid as well.
+  const cellAt = ({ clientX, clientY }, clamp) => {
+    const m = plateMetrics(plate.type), box = svg.getBoundingClientRect(), view = svg.viewBox.baseVal;
+    const scale = view.width / box.width, margin = PLATE_PADDING + HEADER_GAP;
+    const r = Math.floor((view.y + (clientY - box.top) * scale - margin) / m.rowHeight);
+    const c = Math.floor((view.x + (clientX - box.left) * scale - margin) / m.colWidth);
+    if (clamp) return { r: Math.min(Math.max(r, 0), m.rows - 1), c: Math.min(Math.max(c, 0), m.cols - 1) };
+    return r >= 0 && r < m.rows && c >= 0 && c < m.cols ? { r, c } : null;
+  };
+  let drag = null; // { id, start: {r, c}, moved, additive, base: Set }
+  const abandon = () => { const { base } = drag; drag = null; setSelectedInPlate(plate, base); };
+
+  svg.addEventListener("pointerdown", e => {
+    if (!e.isPrimary && drag) { abandon(); return; } // a second finger: not a selection after all
+    const start = e.isPrimary && e.button === 0 && cellAt(e);
+    if (!start) return;
+    // `base` is the selection at drag start: shrinking the rectangle must deselect again.
+    drag = { id: e.pointerId, start, moved: false, additive: isAdditive(e), base: new Set(plate.selected) };
+    svg.setPointerCapture(e.pointerId); // the drag may leave the plate, or its wells be redrawn
+    document.activeElement?.blur();     // touching a well does not end text entry by itself
+  });
+  // Otherwise the browser takes a finger drag for scrolling and cancels the pointer.
+  svg.addEventListener("touchstart", e => {
+    if (e.touches.length === 1 && cellAt(e.touches[0])) e.preventDefault();
+  }, { passive: false });
+  svg.addEventListener("pointermove", e => {
+    if (e.pointerId !== drag?.id || !e.buttons) return;
+    const { start, additive, base } = drag, now = cellAt(e, true);
+    if (!drag.moved && now.r === start.r && now.c === start.c) return;
+    drag.moved = true;
+    const ids = additive ? [...base] : [];
+    for (let r = Math.min(start.r, now.r); r <= Math.max(start.r, now.r); r++)
+      for (let c = Math.min(start.c, now.c); c <= Math.max(start.c, now.c); c++) ids.push(wellId(r, c));
+    setSelectedInPlate(plate, ids);
+  });
+  svg.addEventListener("pointerup", e => {
+    if (e.pointerId !== drag?.id) return;
+    const { start, moved, additive } = drag;
+    drag = null;
+    if (!moved) toggleWell(plate, wellId(start.r, start.c), additive);
+  });
+  svg.addEventListener("pointercancel", e => { if (e.pointerId === drag?.id) abandon(); });
+}
 
 function renderSinglePlate(plate) {
   pruneWellsFor(plate);
-  const svg = document.querySelector(`svg.plate[data-plate-id="${plate.id}"]`);
+  const svg = svgOf(plate);
   if (!svg) return;
   while (svg.firstChild) svg.removeChild(svg.firstChild);
   const m = plateMetrics(plate.type);
@@ -1968,40 +2328,23 @@ function renderSinglePlate(plate) {
   bg.setAttribute("stroke-width", "1.5");
   svg.appendChild(bg);
 
-  // Column headers (1..N) — clickable to select column
-  for (let c = 0; c < m.cols; c++) {
-    const { cx } = wellCenter(0, c, m);
+  // Column (1..N) and row (A..) headers select the whole line. The target is the header cell,
+  // not the glyph, which is too small for a finger.
+  const headerCell = (x, y, w, h, text, tip, ids) => {
+    const hit = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    for (const [k, v] of Object.entries({ x, y, width: w, height: h, class: "header-hit", fill: "none", "pointer-events": "all" })) hit.setAttribute(k, v);
+    addSvgTitle(hit, tip);
+    hit.addEventListener("click", e => setSelectedInPlate(plate, ids, isAdditive(e)));
     const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    t.setAttribute("x", cx);
-    t.setAttribute("y", PLATE_PADDING + HEADER_GAP / 2);
-    t.setAttribute("class", "header-label");
-    t.setAttribute("font-family", fontFamily);
-    t.textContent = String(c + 1);
-    addSvgTitle(t, `列 ${c + 1} をすべて選択（⇧/⌘クリックで追加選択）`);
-    t.addEventListener("click", e => {
-      const ids = [];
-      for (let r = 0; r < m.rows; r++) ids.push(wellId(r, c));
-      setSelectedInPlate(plate, ids, e.shiftKey || e.metaKey || e.ctrlKey);
-    });
-    svg.appendChild(t);
-  }
-  // Row headers (A..) — clickable to select row
-  for (let r = 0; r < m.rows; r++) {
-    const { cy } = wellCenter(r, 0, m);
-    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    t.setAttribute("x", PLATE_PADDING + HEADER_GAP / 2);
-    t.setAttribute("y", cy);
-    t.setAttribute("class", "header-label");
-    t.setAttribute("font-family", fontFamily);
-    t.textContent = ROW_LETTERS[r];
-    addSvgTitle(t, `行 ${ROW_LETTERS[r]} をすべて選択（⇧/⌘クリックで追加選択）`);
-    t.addEventListener("click", e => {
-      const ids = [];
-      for (let c = 0; c < m.cols; c++) ids.push(wellId(r, c));
-      setSelectedInPlate(plate, ids, e.shiftKey || e.metaKey || e.ctrlKey);
-    });
-    svg.appendChild(t);
-  }
+    for (const [k, v] of Object.entries({ x: x + w / 2, y: y + h / 2, class: "header-label", "font-family": fontFamily })) t.setAttribute(k, v);
+    t.textContent = text;
+    svg.append(hit, t);
+  };
+  const gridTop = PLATE_PADDING + HEADER_GAP, ROWS = [...Array(m.rows).keys()], COLS = [...Array(m.cols).keys()];
+  for (const c of COLS) headerCell(gridTop + c * m.colWidth, PLATE_PADDING, m.colWidth, HEADER_GAP, String(c + 1),
+    `列 ${c + 1} をすべて選択（⇧/⌘クリックで追加選択）`, ROWS.map(r => wellId(r, c)));
+  for (const r of ROWS) headerCell(PLATE_PADDING, gridTop + r * m.rowHeight, HEADER_GAP, m.rowHeight, ROW_LETTERS[r],
+    `行 ${ROW_LETTERS[r]} をすべて選択（⇧/⌘クリックで追加選択）`, COLS.map(c => wellId(r, c)));
 
   // Wells
   for (let r = 0; r < m.rows; r++) {
@@ -2133,36 +2476,6 @@ function renderSinglePlate(plate) {
       titleEl.textContent = tipLines.join("\n");
       g.appendChild(titleEl);
 
-      // Drag selection events
-      g.addEventListener("mousedown", e => {
-        e.preventDefault();
-        _drag = {
-          plate, startR: r, startC: c,
-          additive: e.shiftKey || e.metaKey || e.ctrlKey,
-          moved: false,
-          // Snapshot the selection at drag start. Merging into the *live* set on
-          // every mouseenter meant shrinking the rubber-band never deselected.
-          base: new Set(plate.selected),
-        };
-      });
-      g.addEventListener("mouseenter", e => {
-        if (!_drag || _drag.plate !== plate) return;
-        _drag.moved = true;
-        const r1 = Math.min(_drag.startR, r), r2 = Math.max(_drag.startR, r);
-        const c1 = Math.min(_drag.startC, c), c2 = Math.max(_drag.startC, c);
-        const ids = [];
-        for (let rr = r1; rr <= r2; rr++)
-          for (let cc = c1; cc <= c2; cc++)
-            ids.push(wellId(rr, cc));
-        if (_drag.additive) {
-          const merged = new Set(_drag.base);
-          ids.forEach(i => merged.add(i));
-          setSelectedInPlate(plate, Array.from(merged));
-        } else {
-          setSelectedInPlate(plate, ids);
-        }
-      });
-
       svg.appendChild(g);
     }
   }
@@ -2287,16 +2600,6 @@ function isDark(hex) {
   return lum < 0.55;
 }
 
-// Global mouseup ends drag, but if no movement happened, treat as click (toggle)
-window.addEventListener("mouseup", e => {
-  if (!_drag) return;
-  if (!_drag.moved) {
-    const id = wellId(_drag.startR, _drag.startC);
-    toggleWell(_drag.plate, id, _drag.additive);
-  }
-  _drag = null;
-});
-
 //============================================================
 // Rendering: Legend
 //============================================================
@@ -2323,10 +2626,7 @@ function renderLegend() {
       sw.title = "クリックで色を変更";
       sw.addEventListener("click", e => {
         e.stopPropagation();
-        openColorPopover(sw, v.color, (newColor) => {
-          v.color = newColor;
-          renderAllPlates(); renderAxes(); renderLegend(); autosave();
-        });
+        openColorPopover(sw, v.color, color => pickValueColor(v, color));
       });
       item.appendChild(sw);
       const lbl = document.createElement("span");
@@ -2520,14 +2820,22 @@ function buildPlateBlock(plate) {
   notes.addEventListener("input", e => { plate.notes = e.target.value; autosave(); });
   notesPanel.appendChild(notes);
 
-  // Drag logic for the notes panel
-  initNotesDrag(notesPanel, handle, body, plate);
+  makePanelDraggable(notesPanel, [handle], body, () => {
+    plate.notesPos = {
+      floating: true,
+      left: parseFloat(notesPanel.style.left) || 0,
+      top: parseFloat(notesPanel.style.top) || 0,
+      width: parseFloat(notesPanel.style.width) || 240,
+    };
+    autosave();
+  });
 
   body.appendChild(notesPanel);
 
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "plate");
   svg.setAttribute("data-plate-id", plate.id);
+  initWellPointer(svg, plate);
   const svgWrap = document.createElement("div");
   svgWrap.className = "plate-svg-wrap";
   svgWrap.appendChild(svg);
@@ -2638,6 +2946,7 @@ function refreshWellTable(plate) {
         if (!v) return;
         const chip = document.createElement("span");
         chip.className = "cond-chip";
+        chip.dataset.value = v.id;
         chip.style.backgroundColor = v.color;
         chip.style.color = isDark(v.color) ? "#fff" : "#0f172a";
         chip.textContent = v.label;
@@ -2685,63 +2994,6 @@ function refreshWellTable(plate) {
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
-}
-
-function initNotesDrag(panel, handle, container, plate) {
-  // NOTE: listeners are attached to `document` only while a drag is active and
-  // removed on mouseup. buildPlateBlock() runs on every renderAllPlates(), so
-  // permanently-attached document listeners would accumulate without bound.
-  let drag = null;
-
-  const onMove = e => {
-    if (!drag) return;
-    const containerRect = container.getBoundingClientRect();
-    const pos = clampPanelPos(
-      e.clientX - containerRect.left - drag.offsetX,
-      e.clientY - containerRect.top - drag.offsetY,
-      panel, containerRect
-    );
-    panel.style.left = pos.left + "px";
-    panel.style.top = pos.top + "px";
-  };
-  const onUp = () => {
-    if (!drag) return;
-    drag = null;
-    document.removeEventListener("mousemove", onMove);
-    document.removeEventListener("mouseup", onUp);
-    plate.notesPos = {
-      floating: true,
-      left: parseFloat(panel.style.left) || 0,
-      top: parseFloat(panel.style.top) || 0,
-      width: parseFloat(panel.style.width) || 240,
-    };
-    autosave();
-  };
-
-  handle.addEventListener("mousedown", e => {
-    if (e.target.closest("button")) return;
-    if (e.button !== 0) return;
-
-    // Convert docked → floating if needed
-    if (panel.classList.contains("docked")) {
-      const panelRect = panel.getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      panel.classList.remove("docked");
-      panel.classList.add("floating");
-      panel.style.left = (panelRect.left - containerRect.left) + "px";
-      panel.style.top = (panelRect.top - containerRect.top) + "px";
-      panel.style.width = panelRect.width + "px";
-    }
-
-    const rect = panel.getBoundingClientRect();
-    drag = {
-      offsetX: e.clientX - rect.left,
-      offsetY: e.clientY - rect.top,
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-    e.preventDefault();
-  });
 }
 
 // Keep a floating panel reachable: never let it be dragged so far that its
@@ -3048,6 +3300,36 @@ function cloneSvgForExport(svg) {
   // Preserve the font stack, which also lived only in an inline style on the live node
   clone.setAttribute("font-family", FONT_FAMILIES[state.font.family] || FONT_FAMILIES.system);
   return clone;
+}
+
+// One row per well that has a condition or a memo, for Excel or any app that takes a table.
+function conditionsTable() {
+  const several = state.plates.length > 1;
+  const memos = state.plates.some(p => Object.values(p.wellMemos || {}).some(m => m.trim()));
+  const rows = [];
+  for (const p of state.plates) {
+    const { rows: nr, cols: nc } = layoutOf(p.type);
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+      const well = wellId(r, c), memo = (p.wellMemos?.[well] || "").trim();
+      const values = state.axes.map(a => a.values.find(v => v.id === p.wells[well]?.[a.id])?.label ?? "");
+      if (memo || values.some(Boolean)) rows.push([...(several ? [p.name] : []), well, ...values, ...(memos ? [memo] : [])]);
+    }
+  }
+  return rows.length ? [[...(several ? ["Plate"] : []), "Well", ...state.axes.map(a => a.name), ...(memos ? ["Memo"] : [])], ...rows] : [];
+}
+async function copyConditions() {
+  const table = conditionsTable();
+  if (!table.length) { toast("条件を割り当てたウェルがまだありません", "err"); return; }
+  const text = table.map(row => row.map(c => /[\t\n"]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join("\t")).join("\n");
+  try { await navigator.clipboard.writeText(text); }
+  catch (_) { // no clipboard API on a plain http:// address (e.g. an iPad opening the Mac's app)
+    // readOnly and 16px: otherwise iOS opens the keyboard and zooms in.
+    const box = Object.assign(document.createElement("textarea"), { value: text, readOnly: true, style: "position:fixed;top:0;left:-9999px;font-size:16px" });
+    document.body.append(box); box.select(); box.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy"); box.remove();
+    if (!ok) { toast("コピーできませんでした", "err"); return; }
+  }
+  toast(`${table.length - 1} ウェルの条件表をコピーしました。Excelなどに貼り付けられます`);
 }
 
 // Utility: word-wrap text to fit a given pixel width
@@ -3425,6 +3707,7 @@ async function saveJSON() {
       const parsed = parseLoadedFilename(handle.name || filename);
       _baseName = parsed.base;
       _revCount = parsed.rev + 1;
+      rememberConditions();
       toast(SAVED_WORD + (handle.name || filename));
       return true;
     } catch (err) {
@@ -3440,6 +3723,7 @@ async function saveJSON() {
   const parsed = parseLoadedFilename(filename);
   _baseName = parsed.base;
   _revCount = parsed.rev + 1;
+  rememberConditions();
   toast(SAVED_WORD + filename);
   return true;
 }
@@ -3479,6 +3763,7 @@ function loadJSONFile(file) {
         _baseName = parsed.base;
         _revCount = parsed.rev + 1;
         autosave(); pushHistory(true);
+        rememberConditions();
         toast("読み込みました: " + file.name);
       } else {
         alert(getLoadError() + "\n読み込みを中止しました（現在の内容はそのままです）。");
@@ -3558,6 +3843,10 @@ document.getElementById("hint-close").addEventListener("click", () => {
 });
 document.getElementById("btn-select-all").addEventListener("click", selectAllEverywhere);
 document.getElementById("btn-clear-selection").addEventListener("click", clearAllSelection);
+document.getElementById("btn-add-selection").addEventListener("click", e => {
+  _addToSelection = !_addToSelection;
+  e.currentTarget.setAttribute("aria-pressed", _addToSelection);
+});
 document.getElementById("btn-clear-wells").addEventListener("click", clearSelectedWellsEverywhere);
 document.getElementById("project-notes").addEventListener("input", e => {
   state.projectNotes = e.target.value; autosave();
@@ -3574,7 +3863,10 @@ document.getElementById("file-input").addEventListener("change", e => {
   const f = e.target.files[0]; if (f) loadJSONFile(f);
   e.target.value = "";
 });
+document.getElementById("btn-copy-table").addEventListener("click", copyConditions);
+document.getElementById("paste-cancel").addEventListener("click", () => document.getElementById("paste-dialog").close());
 document.getElementById("btn-export-png").addEventListener("click", () => {
+  rememberConditions();
   // Surface failures instead of leaving the button looking dead
   Promise.resolve().then(exportPNG).catch(err => {
     console.error(err);
@@ -3582,6 +3874,7 @@ document.getElementById("btn-export-png").addEventListener("click", () => {
   });
 });
 document.getElementById("btn-export-pdf").addEventListener("click", () => {
+  rememberConditions();
   try { exportPDF(); }
   catch (err) {
     console.error(err);
@@ -3619,6 +3912,7 @@ function isTextEntry(el) {
   return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
 }
 window.addEventListener("keydown", e => {
+  if (document.querySelector("dialog[open]")) return; // Esc and ⌘Z belong to the dialog
   const inText = isTextEntry(e.target);
   const popoverOpen = document.getElementById("color-popover").classList.contains("open");
 
@@ -3671,6 +3965,9 @@ if (state.plates.length === 0) {
 document.getElementById("project-notes").value = state.projectNotes || "";
 document.getElementById("version-badge").textContent = "v" + APP_VERSION;
 renderAll();
+if (!EMBEDDED) {
+  try { setKnownConditions(JSON.parse(localStorage.getItem(KNOWN_KEY) || "[]")); } catch (_) {}
+}
 // Seed initial history snapshot
 pushHistory(true);
 
