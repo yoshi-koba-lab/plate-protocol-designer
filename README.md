@@ -4,7 +4,7 @@
 
 ## 特徴
 
-- 6 / 12 / 24 / 48 / 96-well プレート対応
+- 6 / 12 / 24 / 48 / 96-well プレートと、スライドグラスチャンバー（8 / 4 well）に対応
 - 複数の条件軸（Drug, Concentration, Time など）を色分けで一括適用
 - ワンクリックで選択Wellに条件を反映
 - Well毎のメモ機能（テーブル表示、選択中Wellをハイライト）
@@ -29,6 +29,10 @@ File System Access API（保存/読込フォルダの記憶）をフルに使い
 node server.js
 # → http://localhost:8765
 ```
+
+### テスト
+
+`node server.js` を起動し、`/tests.html` を開くと、ブラウザ上で動作確認が走ります。
 
 ## ライセンス
 

@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- Plate Designer. The plate-protocol-designer repository is the only place this file is
+     edited. Host apps ship a synced copy: a change made in a copy is lost on the next sync. -->
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -96,17 +98,11 @@
   header { flex: 0 0 auto; }
   main {
     display: grid;
-    grid-template-columns: 320px 1fr;
+    grid-template-columns: clamp(240px, 24vw, 320px) minmax(0, 1fr);
     gap: 16px;
     padding: 16px;
     flex: 1 1 auto;
     min-height: 0;
-  }
-  /* Narrow windows: stack the Axes panel above the plates instead of
-     permanently spending 320px of width on it. */
-  @media (max-width: 1180px) {
-    main { grid-template-columns: 1fr; }
-    #axes-panel { max-height: 42vh; }
   }
 
   #axes-panel {
@@ -127,6 +123,11 @@
     color: var(--muted);
   }
 
+  #axes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
   .axis-card {
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -179,6 +180,7 @@
   }
   .axis-card input.axis-name {
     flex: 1;
+    min-width: 0;
     border: none;
     background: transparent;
     font-size: 14px;
@@ -232,6 +234,7 @@
   }
   .axis-value input.value-label {
     flex: 1;
+    min-width: 0; /* otherwise the row wraps and × takes a line of its own */
     border: 1px solid transparent;
     background: transparent;
     padding: 4px 6px;
@@ -266,15 +269,16 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 16px;
+    padding: 0 16px 16px;
     display: flex;
     flex-direction: column;
     gap: 12px;
-    /* #plate-main is the scroller; a second one here produced confusing
-       nested scrollbars. */
-    overflow: hidden;
+    /* The only vertical scroller: nested ones left the plate a thin slice of the window
+       whenever the notes and a wrapped toolbar took their share first. */
+    overflow: auto;
     min-height: 0;
   }
+  #plate-area > * { flex: none; }
 
   #plates-container {
     display: flex;
@@ -417,13 +421,13 @@
     padding: 4px 8px;
   }
   .plate-svg-wrap {
-    display: flex;
-    justify-content: flex-start;
+    flex: 1 1 auto;
+    min-width: 0;
     overflow-x: auto;
   }
   .plate-notes-panel {
     width: 240px;
-    flex-shrink: 0;
+    min-width: 150px;
     background: #fafbfc;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -517,6 +521,11 @@
     gap: 8px;
     align-items: center;
     flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--panel);
+    padding: 12px 0 8px;
   }
   #plate-toolbar .toolbar-group {
     display: flex;
@@ -548,27 +557,20 @@
     display: flex;
     flex-direction: row;
     gap: 16px;
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
     align-items: flex-start;
   }
-  #plate-svg-wrap {
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    flex: 0 0 auto;
-  }
+  /* Shrinks to fit, down to the width renderSinglePlate() sets as still readable;
+     below that .plate-svg-wrap scrolls. */
   svg.plate {
+    display: block;
     user-select: none;
-    /* Render at intrinsic size and let .plate-svg-wrap scroll horizontally.
-       `max-width: 100%` used to shrink a 96-well plate until its 8px labels
-       became unreadable, and it also prevented the wrapper from ever
-       scrolling. Print/PDF re-enable scaling below. */
-    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+    max-width: var(--plate-w);
+    min-width: var(--plate-min-w);
   }
   @media print {
-    svg.plate { max-width: 100%; height: auto; }
+    svg.plate { min-width: 0; }
   }
   svg.plate .header-label {
     font-size: 14px;
@@ -862,6 +864,26 @@
   /* SAMPLE NOTES had no focus affordance at all */
   .plate-notes:focus { background: #fff; }
 
+  /* Narrower windows. Kept after the base rules, which they override at equal specificity.
+     Laptop windows, a host page's dialog, iPad: conditions and plate have to be visible
+     together, so they stay side by side; legend and sample notes move below the plate. */
+  @media (max-width: 1180px) {
+    #plate-main { flex-direction: column; }
+    #plates-container { width: 100%; }
+    #legend.docked { align-self: stretch; max-width: none; }
+    #legend.docked #legend-body { flex-flow: row wrap; gap: 10px 28px; }
+    .plate-body { flex-direction: column-reverse; align-items: stretch; }
+    .plate-notes-panel.docked { width: auto; }
+    .plate-notes { min-height: 64px; }
+  }
+  /* Phones: one column, and the page scrolls as a whole. */
+  @media (max-width: 760px) {
+    main { display: block; overflow: auto; }
+    #axes-panel { margin-bottom: 16px; }
+    #plate-area { overflow: visible; }
+    #plate-toolbar { position: static; }
+  }
+
   /* print */
   @media print {
     header, #axes-panel, #plate-toolbar, #toast-host, #hint-bar { display: none !important; }
@@ -990,13 +1012,40 @@
 //============================================================
 // State
 //============================================================
+// Plate/vessel layouts. Numeric keys are microplates (round wells); the
+// "slide*" keys are chamber slides, whose wells are rectangular and laid out
+// along a 25x75 mm slide (8-well = 2x4, 4-well = 1x4, as on Lab-Tek II).
 const PLATE_LAYOUTS = {
-  6:  { rows: 2, cols: 3 },
-  12: { rows: 3, cols: 4 },
-  24: { rows: 4, cols: 6 },
-  48: { rows: 6, cols: 8 },
-  96: { rows: 8, cols: 12 },
+  6:  { rows: 2, cols: 3,  label: "6 well",  wells: 6 },
+  12: { rows: 3, cols: 4,  label: "12 well", wells: 12 },
+  24: { rows: 4, cols: 6,  label: "24 well", wells: 24 },
+  48: { rows: 6, cols: 8,  label: "48 well", wells: 48 },
+  96: { rows: 8, cols: 12, label: "96 well", wells: 96 },
+  slide8: {
+    rows: 2, cols: 4, wells: 8, shape: "rect",
+    label: "スライドグラスチャンバー 8 well",
+    shortLabel: "スライド 8 well",
+    wellW: 132, wellH: 88,   // 4x132 : 2x88  ~= 75 : 25 mm slide proportions
+  },
+  slide4: {
+    rows: 1, cols: 4, wells: 4, shape: "rect",
+    label: "スライドグラスチャンバー 4 well",
+    shortLabel: "スライド 4 well",
+    wellW: 132, wellH: 176,  // 4x132 : 1x176 ~= 75 : 25
+  },
 };
+const PLATE_TYPES = [6, 12, 24, 48, 96, "slide8", "slide4"];
+const DEFAULT_TYPE = 24;
+// Canonical id for a stored or <select>-supplied type: a number for microplates
+// ("24" -> 24), the string key for slides, null when no layout exists for it.
+function resolveType(t) {
+  if (t === null || t === undefined || t === "") return DEFAULT_TYPE;
+  if (Object.hasOwn(PLATE_LAYOUTS, Number(t))) return Number(t);
+  return Object.hasOwn(PLATE_LAYOUTS, t) ? t : null;
+}
+function normalizeType(t) { return resolveType(t) ?? DEFAULT_TYPE; }
+function layoutOf(type) { return PLATE_LAYOUTS[normalizeType(type)]; }
+function typeLabel(type) { return layoutOf(type).label; }
 const ROW_LETTERS = "ABCDEFGHIJKLMNOP";
 const PALETTE = ["#ef4444","#f97316","#eab308","#22c55e","#06b6d4","#3b82f6","#8b5cf6","#ec4899","#64748b","#14b8a6","#a855f7","#f43f5e"];
 const FONT_FAMILIES = {
@@ -1042,7 +1091,17 @@ const FONT_FAMILIES = {
 //        · load validates the file; unknown plate sizes no longer blank the app
 //        · confirms before destructive value-delete / plate-resize / well-clear
 //        · toasts, undo-redo buttons, hint bar, focus rings, tooltips, 96-well legibility
-const APP_VERSION = "1.0.21";
+// 1.0.22 Reunite the two diverged copies. Exp-Note's embedded copy had forked at 1.0.18
+//        and carried its own "1.0.19" (chamber slides, exportPNG(true)); it lacked
+//        everything from 1.0.19-1.0.21 above. This file is now the only source.
+//        · chamber slides (8 / 4 well, rectangular wells)
+//        · exportPNG(true) returns a data URL for a host page
+//        · an unknown plate format is refused instead of silently becoming 24 well
+//        · embedded in a host: 新規作成 hidden, 保存 (JSON) shown as JSON書き出し
+//        · ⌘Z after a host opens a plate returns to that plate, not to an empty design
+//        · layout: the plate scales to fit (labels never below 7px), conditions stay beside
+//          it down to tablet width, one vertical scroller with a sticky toolbar
+const APP_VERSION = "1.0.22";
 
 const state = {
   projectName: "Untitled Protocol",
@@ -1072,7 +1131,7 @@ function makePlate(type = 24, name = null) {
   return {
     id: uid("pl"),
     name: name || ("Plate " + idx),
-    type: Number(type),
+    type: normalizeType(type),
     wells: {},
     wellMemos: {},
     selected: new Set(),
@@ -1259,14 +1318,23 @@ function looksLikeProject(obj) {
   if (obj.version !== undefined && (obj.wells || obj.plateType)) return true; // v1 file
   return false;
 }
-// Plate size must be one we can lay out; an unknown type made PLATE_LAYOUTS[type]
-// undefined and every render threw, leaving a blank screen.
-function safePlateType(v) {
-  const n = Number(v);
-  return PLATE_LAYOUTS[n] ? n : 24;
+// Why `obj` cannot be opened, or "" when it can. An unknown plate format is refused:
+// falling back to 24 wells re-laid the design without a word, and the next save made
+// that permanent.
+function projectProblem(obj) {
+  if (!looksLikeProject(obj)) return "Plate Designer のプロジェクトではないようです。";
+  const types = Array.isArray(obj.plates) ? obj.plates.map(p => p && p.type) : [obj.plateType];
+  const unknown = [...new Set(types.filter(t => resolveType(t) === null))];
+  if (unknown.length) {
+    return `この版（v${APP_VERSION}）では扱えないプレート形式が含まれています: ${unknown.join(", ")}`;
+  }
+  return "";
 }
+let _loadError = "";
+function getLoadError() { return _loadError; }
 function loadFromObject(obj) {
-  if (!looksLikeProject(obj)) return false;
+  _loadError = projectProblem(obj);
+  if (_loadError) return false;
   state.projectName = obj.projectName || "Untitled Protocol";
   state.axes = Array.isArray(obj.axes) ? obj.axes : [];
 
@@ -1274,7 +1342,7 @@ function loadFromObject(obj) {
     state.plates = obj.plates.map(p => ({
       id: p.id || uid("pl"),
       name: p.name || "Plate",
-      type: safePlateType(p.type),
+      type: normalizeType(p.type),
       wells: (p.wells && typeof p.wells === "object") ? p.wells : {},
       wellMemos: (p.wellMemos && typeof p.wellMemos === "object") ? p.wellMemos : {},
       notes: p.notes || "",
@@ -1286,7 +1354,7 @@ function loadFromObject(obj) {
     state.plates = [{
       id: uid("pl"),
       name: "Plate 1",
-      type: safePlateType(obj.plateType),
+      type: normalizeType(obj.plateType),
       wells: (obj.wells && typeof obj.wells === "object") ? obj.wells : {},
       wellMemos: {},
       selected: new Set(),
@@ -1358,6 +1426,21 @@ function flushHistory() {
   if (_historyTimer) { clearTimeout(_historyTimer); _historyTimer = null; }
   if (!_historyPaused) commitHistory();
 }
+// Make the current state undo step 0.
+function resetHistory() {
+  if (_historyTimer) { clearTimeout(_historyTimer); _historyTimer = null; }
+  _history = [];
+  _historyIdx = -1;
+  commitHistory();
+}
+// Entry point for a host page that opens a saved design in the iframe. loadFromObject()
+// alone left the blank boot state as undo step 0, so the first ⌘Z after opening a plate
+// replaced it with an empty design.
+function openFromHost(obj) {
+  if (!loadFromObject(obj)) return false;
+  resetHistory();
+  return true;
+}
 function undo() {
   flushHistory();
   if (_historyIdx <= 0) return;
@@ -1388,7 +1471,9 @@ function tryRestoreAutosave() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return false;
-    return loadFromObject(JSON.parse(raw));
+    if (loadFromObject(JSON.parse(raw))) return true;
+    localStorage.setItem(LS_KEY + ":unreadable", raw); // the blank start below overwrites LS_KEY
+    return false;
   } catch(e) { return false; }
 }
 
@@ -1397,7 +1482,7 @@ function tryRestoreAutosave() {
 //============================================================
 function wellId(r, c) { return ROW_LETTERS[r] + (c + 1); }
 function pruneWellsFor(p) {
-  const { rows, cols } = PLATE_LAYOUTS[p.type];
+  const { rows, cols } = layoutOf(p.type);
   const valid = new Set();
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) valid.add(wellId(r,c));
   for (const k of Object.keys(p.wells)) if (!valid.has(k)) delete p.wells[k];
@@ -1553,7 +1638,7 @@ function updateWellTableHighlights(plate) {
 function selectAllEverywhere() {
   for (const p of state.plates) {
     p.selected.clear();
-    const { rows, cols } = PLATE_LAYOUTS[p.type];
+    const { rows, cols } = layoutOf(p.type);
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < cols; c++)
         p.selected.add(wellId(r, c));
@@ -1778,16 +1863,28 @@ function renderAxes() {
 const PLATE_PADDING = 36;
 const HEADER_GAP = 24;
 const WELL_PADDING = 6;
+const MIN_LABEL_PX = 7; // on-screen size below which well labels stop being readable
 
 function plateMetrics(type) {
-  const { rows, cols } = PLATE_LAYOUTS[type];
-  // Choose well diameter based on plate type for nice fit
-  const wellSize = type >= 96 ? 44 : type >= 48 ? 56 : type >= 24 ? 70 : 88;
-  const colWidth = wellSize + WELL_PADDING * 2;
-  const rowHeight = wellSize + WELL_PADDING * 2;
+  const L = layoutOf(type);
+  const { rows, cols } = L;
+  // Chamber slides carry their own rectangular well size; microplates get a
+  // diameter chosen from the well count so the plate fits nicely on screen.
+  let wellW, wellH;
+  if (L.shape === "rect") {
+    wellW = L.wellW;
+    wellH = L.wellH;
+  } else {
+    const n = L.wells;
+    wellW = wellH = n >= 96 ? 44 : n >= 48 ? 56 : n >= 24 ? 70 : 88;
+  }
+  // wellSize stays the single number the label/auto-font code reasons about.
+  const wellSize = Math.min(wellW, wellH);
+  const colWidth = wellW + WELL_PADDING * 2;
+  const rowHeight = wellH + WELL_PADDING * 2;
   const width = PLATE_PADDING * 2 + HEADER_GAP + cols * colWidth;
   const height = PLATE_PADDING * 2 + HEADER_GAP + rows * rowHeight;
-  return { rows, cols, wellSize, colWidth, rowHeight, width, height };
+  return { rows, cols, wellSize, wellW, wellH, shape: L.shape || "circle", colWidth, rowHeight, width, height };
 }
 function wellCenter(r, c, m) {
   const cx = PLATE_PADDING + HEADER_GAP + c * m.colWidth + m.colWidth / 2;
@@ -1806,6 +1903,8 @@ function renderSinglePlate(plate) {
   const fontFamily = FONT_FAMILIES[state.font.family] || FONT_FAMILIES.system;
   const fontWeight = state.font.weight || "400";
   svg.style.fontFamily = fontFamily;
+  const autoFontSize = m.wellSize >= 70 ? 10 : m.wellSize >= 56 ? 9 : 8;
+  const fontSize = state.font.size === "auto" ? autoFontSize : Number(state.font.size);
 
   // Compute per-axis row/column uniformity for outside labels
   const SLOT_W = 56; // width of one row-axis label column
@@ -1850,9 +1949,12 @@ function renderSinglePlate(plate) {
   const extraLeft = rowAxes.length * SLOT_W;
   const extraTop  = colAxes.length * SLOT_H;
 
-  svg.setAttribute("viewBox", `${-extraLeft} ${-extraTop} ${m.width + extraLeft} ${m.height + extraTop}`);
-  svg.setAttribute("width", m.width + extraLeft);
-  svg.setAttribute("height", m.height + extraTop);
+  const plateW = m.width + extraLeft, plateH = m.height + extraTop;
+  svg.setAttribute("viewBox", `${-extraLeft} ${-extraTop} ${plateW} ${plateH}`);
+  svg.setAttribute("width", plateW);
+  svg.setAttribute("height", plateH);
+  svg.parentNode.style.setProperty("--plate-w", plateW + "px");
+  svg.parentNode.style.setProperty("--plate-min-w", Math.round(plateW * Math.min(1, MIN_LABEL_PX / fontSize)) + "px");
 
   // Plate background
   const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
@@ -1907,18 +2009,31 @@ function renderSinglePlate(plate) {
       const id = wellId(r, c);
       const { cx, cy } = wellCenter(r, c, m);
       const radius = m.wellSize / 2;
+      // Half-extents of the well: equal for round plates, different for the
+      // rectangular chambers of a slide.
+      const hw = m.wellW / 2, hh = m.wellH / 2;
       const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
       g.setAttribute("data-well", id);
       g.setAttribute("data-r", r);
       g.setAttribute("data-c", c);
 
-      // Base circle
-      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      circle.setAttribute("cx", cx);
-      circle.setAttribute("cy", cy);
-      circle.setAttribute("r", radius);
-      circle.setAttribute("class", "well-base" + (plate.selected.has(id) ? " selected" : ""));
-      g.appendChild(circle);
+      // Base shape
+      const isRect = m.shape === "rect";
+      const base = document.createElementNS(
+        "http://www.w3.org/2000/svg", isRect ? "rect" : "circle");
+      if (isRect) {
+        base.setAttribute("x", cx - hw);
+        base.setAttribute("y", cy - hh);
+        base.setAttribute("width", m.wellW);
+        base.setAttribute("height", m.wellH);
+        base.setAttribute("rx", 6);
+      } else {
+        base.setAttribute("cx", cx);
+        base.setAttribute("cy", cy);
+        base.setAttribute("r", radius);
+      }
+      base.setAttribute("class", "well-base" + (plate.selected.has(id) ? " selected" : ""));
+      g.appendChild(base);
 
       // Color stripes from axis values
       const wellData = plate.wells[id] || {};
@@ -1931,22 +2046,31 @@ function renderSinglePlate(plate) {
         const clipId = "clip_" + plate.id + "_" + id;
         const clip = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
         clip.setAttribute("id", clipId);
-        const clipCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        clipCircle.setAttribute("cx", cx);
-        clipCircle.setAttribute("cy", cy);
-        clipCircle.setAttribute("r", radius - 2);
-        clip.appendChild(clipCircle);
+        const clipShape = document.createElementNS(
+          "http://www.w3.org/2000/svg", isRect ? "rect" : "circle");
+        if (isRect) {
+          clipShape.setAttribute("x", cx - hw + 2);
+          clipShape.setAttribute("y", cy - hh + 2);
+          clipShape.setAttribute("width", m.wellW - 4);
+          clipShape.setAttribute("height", m.wellH - 4);
+          clipShape.setAttribute("rx", 5);
+        } else {
+          clipShape.setAttribute("cx", cx);
+          clipShape.setAttribute("cy", cy);
+          clipShape.setAttribute("r", radius - 2);
+        }
+        clip.appendChild(clipShape);
         svg.appendChild(clip);
 
-        const stripeH = (radius * 2 - 4) / activeAxes.length;
-        const top = cy - radius + 2;
+        const stripeH = (hh * 2 - 4) / activeAxes.length;
+        const top = cy - hh + 2;
         activeAxes.forEach((axis, i) => {
           const v = axis.values.find(vv => vv.id === wellData[axis.id]);
           if (!v) return;
           const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-          rect.setAttribute("x", cx - radius);
+          rect.setAttribute("x", cx - hw);
           rect.setAttribute("y", top + i * stripeH);
-          rect.setAttribute("width", radius * 2);
+          rect.setAttribute("width", hw * 2);
           rect.setAttribute("height", stripeH);
           rect.setAttribute("fill", v.color);
           rect.setAttribute("opacity", "0.85");
@@ -1957,10 +2081,8 @@ function renderSinglePlate(plate) {
       }
 
       // Labels — position each label at the vertical center of its corresponding stripe
-      const autoFontSize = m.wellSize >= 70 ? 10 : m.wellSize >= 56 ? 9 : 8;
-      const fontSize = state.font.size === "auto" ? autoFontSize : Number(state.font.size);
-      const stripeH = activeAxes.length > 0 ? (radius * 2 - 4) / activeAxes.length : 0;
-      const stripeTop = cy - radius + 2;
+      const stripeH = activeAxes.length > 0 ? (hh * 2 - 4) / activeAxes.length : 0;
+      const stripeTop = cy - hh + 2;
       for (let i = 0; i < activeAxes.length; i++) {
         const axis = activeAxes[i];
         const v = axis.values.find(vv => vv.id === wellData[axis.id]);
@@ -2302,29 +2424,29 @@ function buildPlateBlock(plate) {
 
   const typeSel = document.createElement("select");
   typeSel.className = "plate-type-select";
-  [6,12,24,48,96].forEach(n => {
+  PLATE_TYPES.forEach(n => {
     const opt = document.createElement("option");
     opt.value = String(n);
-    opt.textContent = n + " well";
-    if (n === plate.type) opt.selected = true;
+    opt.textContent = PLATE_LAYOUTS[n].shortLabel || PLATE_LAYOUTS[n].label;
+    if (String(n) === String(plate.type)) opt.selected = true;
     typeSel.appendChild(opt);
   });
   typeSel.addEventListener("change", e => {
-    const newType = Number(e.target.value);
+    const newType = normalizeType(e.target.value); // slide types are strings ("slide8")
     const prevType = plate.type;
 
     // Shrinking the plate silently discarded conditions/memos for wells that no
     // longer exist (96 → 6 drops 90 wells). Warn before losing data.
-    const { rows, cols } = PLATE_LAYOUTS[newType];
+    const { rows, cols } = layoutOf(newType);
     const valid = new Set();
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) valid.add(wellId(r, c));
-    let losing = 0;
-    for (const k of Object.keys(plate.wells)) if (!valid.has(k)) losing++;
-    for (const k of Object.keys(plate.wellMemos || {})) {
-      if (!valid.has(k) && !plate.wells[k] && (plate.wellMemos[k] || "").trim()) losing++;
-    }
+    const memos = plate.wellMemos || {};
+    const losing = new Set([
+      ...Object.keys(plate.wells).filter(k => Object.keys(plate.wells[k] || {}).length),
+      ...Object.keys(memos).filter(k => (memos[k] || "").trim()),
+    ].filter(k => !valid.has(k))).size;
     if (losing > 0 &&
-        !confirm(`${prevType} well → ${newType} well に変更すると、範囲外になる ${losing} well の条件・メモが削除されます。\nよろしいですか？`)) {
+        !confirm(`${typeLabel(prevType)} から ${typeLabel(newType)} に変更すると、範囲外になる ${losing} well の条件・メモが削除されます。\nよろしいですか？`)) {
       e.target.value = String(prevType); // revert the <select>
       return;
     }
@@ -2487,7 +2609,7 @@ function refreshWellTable(plate) {
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
-  const { rows, cols } = PLATE_LAYOUTS[plate.type];
+  const { rows, cols } = layoutOf(plate.type);
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -2679,7 +2801,8 @@ function renderAll() {
 //============================================================
 // Export: PNG — mirrors on-screen layout (notes left, plate center, legend right)
 //============================================================
-async function exportPNG() {
+// returnDataUrl: a host page embeds the image itself instead of downloading a file.
+async function exportPNG(returnDataUrl = false) {
   const scale = 2;
   const pad = 24;
   const titleH = 36;
@@ -2783,7 +2906,7 @@ async function exportPNG() {
     // Plate name
     ctx.fillStyle = "#0f172a";
     ctx.font = "600 14px -apple-system, sans-serif";
-    ctx.fillText(d.plate.name + "  (" + d.plate.type + " well)", pad + leftColW, y);
+    ctx.fillText(d.plate.name + "  (" + typeLabel(d.plate.type) + ")", pad + leftColW, y);
     y += 22;
 
     // Notes panel (left)
@@ -2865,6 +2988,10 @@ async function exportPNG() {
       ctx.fillText(line, pad, y);
       y += lineH;
     }
+  }
+
+  if (returnDataUrl) {
+    return canvas.toDataURL("image/png");
   }
 
   canvas.toBlob(blob => {
@@ -2972,7 +3099,7 @@ function exportPDF() {
          </div>`
       : "";
     // Well memo table (only wells with conditions or memos)
-    const { rows, cols } = PLATE_LAYOUTS[p.type];
+    const { rows, cols } = layoutOf(p.type);
     let memoRows = "";
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
@@ -3000,7 +3127,7 @@ function exportPDF() {
          </div>`
       : "";
     return `<div class="plate-block">
-      <div class="plate-title">${escapeHtml(p.name)} <span class="type-label">(${p.type} well)</span></div>
+      <div class="plate-title">${escapeHtml(p.name)} <span class="type-label">(${escapeHtml(typeLabel(p.type))})</span></div>
       <div class="plate-row">
         ${notesHtml}
         <div class="plate-svg">${xml}</div>
@@ -3273,6 +3400,7 @@ function parseLoadedFilename(name) {
   return { base: base, rev: 0 };
 }
 
+const SAVED_WORD = EMBEDDED ? "書き出しました: " : "保存しました: ";
 async function saveJSON() {
   const data = JSON.stringify(serializeState(), null, 2);
   const filename = getSuggestedFilename();
@@ -3297,7 +3425,7 @@ async function saveJSON() {
       const parsed = parseLoadedFilename(handle.name || filename);
       _baseName = parsed.base;
       _revCount = parsed.rev + 1;
-      toast("保存しました: " + (handle.name || filename));
+      toast(SAVED_WORD + (handle.name || filename));
       return true;
     } catch (err) {
       if (err && err.name === "AbortError") return false; // user cancelled
@@ -3312,7 +3440,7 @@ async function saveJSON() {
   const parsed = parseLoadedFilename(filename);
   _baseName = parsed.base;
   _revCount = parsed.rev + 1;
-  toast("保存しました: " + filename);
+  toast(SAVED_WORD + filename);
   return true;
 }
 
@@ -3353,7 +3481,7 @@ function loadJSONFile(file) {
         autosave(); pushHistory(true);
         toast("読み込みました: " + file.name);
       } else {
-        alert("このファイルは Plate Designer のプロジェクトではないようです。\n読み込みを中止しました（現在の内容はそのままです）。");
+        alert(getLoadError() + "\n読み込みを中止しました（現在の内容はそのままです）。");
       }
     } catch (err) {
       alert("JSONの読み込みに失敗しました: " + err.message);
@@ -3412,11 +3540,8 @@ async function newProject() {
   renderAxes();
   renderAllPlates();
   renderLegend();
-  // Reset history so the blank project is the base undo step
-  _history = [];
-  _historyIdx = -1;
   autosave();
-  pushHistory(true);
+  resetHistory();
   toast("新規プロジェクトを作成しました");
 }
 
@@ -3526,6 +3651,14 @@ window.addEventListener("keydown", e => {
 //============================================================
 // Init
 //============================================================
+if (EMBEDDED) {
+  // The host page has its own 保存. A second one here read as "saved" while the note kept
+  // the old plate, and 新規作成 would blank the plate that is open.
+  document.getElementById("btn-new").hidden = true;
+  const jsonBtn = document.getElementById("btn-save");
+  jsonBtn.textContent = "JSON書き出し";
+  jsonBtn.title = "この設計をファイルに書き出します（ノートには保存されません）";
+}
 initLegendDrag();
 if (!tryRestoreAutosave()) {
   const p = makePlate(24, "Plate 1");

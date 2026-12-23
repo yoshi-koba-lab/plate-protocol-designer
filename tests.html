@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<!-- Regression tests. `node server.js`, then open /tests.html (?app=<file> tests another build).
+     The app runs in an iframe, i.e. in the same embedded mode a host page uses. -->
+<html lang="ja"><head><meta charset="utf-8"><title>Plate Designer tests</title>
+<style>body{font:14px/1.6 system-ui;margin:24px}li.fail{color:#b91c1c}li.pass{color:#166534}iframe{position:fixed;left:-4000px;top:0;width:1280px;height:900px}</style>
+</head><body><h1>Plate Designer tests</h1><p id="summary">running…</p><ul id="list"></ul>
+<script type="module">
+const APP = new URLSearchParams(location.search).get("app") || "index.html";
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
+const eq = (a, b, msg) => assert(JSON.stringify(a) === JSON.stringify(b), `${msg}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const SHAPES = { 6:[2,3], 12:[3,4], 24:[4,6], 48:[6,8], 96:[8,12], slide8:[2,4], slide4:[1,4] };
+const wellIds = type => { const [r, c] = SHAPES[type]; return Array.from({ length: r * c }, (_, i) => "ABCDEFGH"[Math.floor(i / c)] + (i % c + 1)); };
+const RED = "#ef4444";
+const AXES = () => [{ id: "d", name: "Drug", values: [{ id: "d1", label: "Ctrl", color: RED }, { id: "d2", label: "DrugA", color: "#2563eb" }] }];
+const plate = (type, wells, id = "p1") => ({ id, name: "P", type, wells, wellMemos: {}, notes: "" });
+const filled = (type, v = "d1") => Object.fromEntries(wellIds(type).map(w => [w, { d: v }]));
+const project = (plates, axes = AXES()) => ({ version: 3, projectName: "T", projectNotes: "", axes, font: { family: "system", size: "auto", weight: "400" }, plates });
+
+async function openApp() {
+  document.querySelectorAll("iframe").forEach(f => f.remove());
+  const f = document.createElement("iframe");
+  f.src = APP; document.body.append(f);
+  await new Promise(r => f.onload = r);
+  const w = f.contentWindow;
+  w.confirms = []; w.answer = true;
+  w.confirm = m => { w.confirms.push(m); return w.answer; };
+  w.alert = m => { w.confirms.push(m); };
+  w.$ = q => w.document.querySelector(q);
+  w.$$ = q => [...w.document.querySelectorAll(q)];
+  w.type = (el, v, ev = "input") => { el.value = v; el.dispatchEvent(new w.Event(ev, { bubbles: true })); };
+  w.assigned = () => w.serializeState().plates.map(p => Object.values(p.wells).filter(x => Object.keys(x).length).length);
+  return w;
+}
+async function pixels(dataUrl) {
+  const img = new Image(); img.src = dataUrl; await img.decode();
+  const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  return g.getImageData(0, 0, img.width, img.height);
+}
+// Bounding boxes of connected regions whose pixels satisfy `hit(r,g,b)`.
+function regions({ data, width: W, height: H }, hit, min = 60) {
+  const on = new Uint8Array(W * H), out = [], st = [];
+  for (let i = 0; i < W * H; i++) on[i] = hit(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) ? 1 : 0;
+  for (let i = 0; i < W * H; i++) if (on[i] === 1) {
+    let x0 = W, x1 = 0, y0 = H, y1 = 0; st.push(i); on[i] = 2;
+    while (st.length) {
+      const p = st.pop(), x = p % W, y = (p / W) | 0;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (const q of [p - 1, p + 1, p - W, p + W]) if (q >= 0 && q < W * H && on[q] === 1) { on[q] = 2; st.push(q); }
+    }
+    if (x1 - x0 >= min && y1 - y0 >= min) out.push({ w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  }
+  return out;
+}
+const reddish = (r, g, b) => r > 180 && g < 150 && b < 150;
+
+test("every plate format survives open → save", async () => {
+  const w = await openApp();
+  for (const type of [6, 12, 24, 48, 96, "slide8", "slide4"]) {
+    assert(w.loadFromObject(project([plate(type, filled(type))])), `${type} refused`);
+    const p = w.serializeState().plates[0];
+    eq(p.type, type, "type"); eq(Object.keys(p.wells).sort(), wellIds(type).sort(), "wells");
+  }
+  w.loadFromObject(project([plate("24", {})])); eq(w.serializeState().plates[0].type, 24, "numeric string");
+});
+test("an unknown format or a foreign file is refused and the open design is kept", async () => {
+  const w = await openApp();
+  w.loadFromObject(project([plate(24, filled(24))]));
+  for (const bad of [project([plate("slide16", {})]), project([plate(384, {})]), { foo: 1 }, [1], null]) {
+    eq(w.loadFromObject(bad), false, "accepted " + JSON.stringify(bad)?.slice(0, 60));
+    assert(w.getLoadError(), "no reason given"); eq(w.assigned(), [24], "design changed");
+  }
+  assert((w.loadFromObject(project([plate("slide16", {})])), w.getLoadError()).includes("slide16"), "reason does not name the format");
+});
+test("undo after a host opens a plate returns to that plate, not to an empty design", async () => {
+  const w = await openApp();
+  (w.openFromHost || w.loadFromObject)(project([plate(24, filled(24))]));
+  w.type(w.$(".plate-notes"), "x"); await sleep(600); w.undo();
+  eq(w.assigned(), [24], "wells after undo"); eq(w.serializeState().plates[0].notes, "", "note after undo");
+});
+test("typing is one undo step", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, {})])); w.eval("flushHistory()");
+  const n = w.eval("_history.length"), ta = w.$("#project-notes");
+  for (const ch of "twenty chars of text") w.type(ta, ta.value + ch);
+  await sleep(700); eq(w.eval("_history.length") - n, 1, "steps");
+});
+test("exportPNG(true) hands the image to the host and downloads nothing", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, filled(24))]));
+  let downloads = 0; w.HTMLAnchorElement.prototype.click = () => { downloads++; };
+  const url = await w.exportPNG(true); await sleep(300);
+  assert(String(url).startsWith("data:image/png"), "returned " + typeof url); eq(downloads, 0, "downloads");
+});
+test("exported wells keep their shape next to row/column condition labels", async () => {
+  const w = await openApp();
+  for (const [type, want] of [[24, 1], [96, 1], ["slide4", 128 / 172], ["slide8", 128 / 84]]) {
+    w.loadFromObject(project([plate(type, filled(type))]));
+    const r = regions(await pixels(await w.exportPNG(true)), reddish);
+    eq(r.length, wellIds(type).length, `${type}: wells found`);
+    for (const { w: x, h: y } of r) assert(Math.abs(x / y / want - 1) < 0.02, `${type}: ${x}×${y}, wanted ratio ${want.toFixed(3)}`);
+  }
+});
+test("unassigned wells export white", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, { A1: { d: "d1" } })]));
+  eq(regions(await pixels(await w.exportPNG(true)), (r, g, b) => r < 40 && g < 40 && b < 40).length, 0, "black discs");
+});
+test("plates of different formats all keep their colours", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(96, filled(96), "a"), plate(6, filled(6), "b"), plate("slide4", filled("slide4"), "c")]));
+  for (const svg of w.$$("svg.plate")) for (const s of svg.querySelectorAll("[clip-path]")) {
+    const ref = w.document.getElementById(s.getAttribute("clip-path").match(/#(.+)\)/)[1]);
+    assert(ref && ref.closest("svg") === svg, "a stripe is clipped by another plate");
+  }
+});
+test("shrinking a plate or deleting a value in use asks first", async () => {
+  const w = await openApp(); const open = () => { w.loadFromObject(project([plate(96, filled(96))])); w.confirms.length = 0; };
+  open(); w.answer = false; w.type(w.$(".plate-type-select"), "6", "change");
+  eq([w.confirms.length, w.assigned()], [1, [96]], "declined shrink"); eq(w.$(".plate-type-select").value, "96", "select reverted");
+  w.answer = true; w.type(w.$(".plate-type-select"), "6", "change"); eq(w.assigned(), [6], "accepted shrink");
+  open(); w.answer = false; w.$$(".axis-value button").find(b => b.textContent.trim() === "×").click();
+  eq([w.confirms.length, w.assigned()], [1, [96]], "declined delete");
+});
+test("inside a host there is no second 保存 and no 新規作成", async () => {
+  const w = await openApp(); const shown = w.$$("header button").filter(b => b.offsetParent).map(b => b.textContent.trim());
+  assert(!shown.some(t => t.startsWith("保存") || t === "新規作成"), shown.join(" / "));
+  assert(shown.includes("JSON書き出し"), "JSON export missing");
+});
+
+test("the PDF puts each plate on its own page, named by its format, with unique clip ids", async () => {
+  const w = await openApp(); w.loadFromObject(project([plate(24, filled(24), "a"), plate("slide8", filled("slide8"), "b"), plate("slide4", {}, "c")]));
+  let html = ""; w.open = () => ({ document: { open() {}, write(h) { html = h; }, close() {} } }); w.exportPDF();
+  const d = new DOMParser().parseFromString(html, "text/html");
+  eq(d.querySelectorAll("section.page").length, 3, "pages"); eq(d.querySelectorAll("section.page.last").length, 1, "last page");
+  eq([...d.querySelectorAll(".type-label")].map(e => e.textContent), ["(24 well)", "(スライドグラスチャンバー 8 well)", "(スライドグラスチャンバー 4 well)"], "formats");
+  const ids = [...d.querySelectorAll("clipPath")].map(e => e.id); eq(new Set(ids).size, ids.length, "clip ids"); eq(ids.length, 32, "clip count");
+});
+test("the whole plate is visible beside the conditions at laptop and tablet widths", async () => {
+  const w = await openApp(), frame = document.querySelector("iframe");
+  const labelled = type => project([plate(type, filled(type))]);
+  for (const [width, height, types] of [[1451, 757, [6, 24, 48, "slide4", "slide8"]], [1146, 690, [6, 24, 48, 96, "slide4", "slide8"]]]) {
+    Object.assign(frame.style, { width: width + "px", height: height + "px" });
+    for (const type of types) {
+      w.loadFromObject(labelled(type)); await sleep(30);
+      const svg = w.$("svg.plate").getBoundingClientRect(), wrap = w.$(".plate-svg-wrap"), axes = w.$("#axes-panel").getBoundingClientRect();
+      assert(wrap.clientWidth + 1 >= svg.width, `${type} at ${width}px: ${Math.round(wrap.clientWidth)} of ${Math.round(svg.width)}px shown`);
+      assert(axes.right <= svg.left && svg.top < height / 2, `${type} at ${width}px: plate is not beside the conditions`);
+      const full = ["width", "height"].map(k => +w.$("svg.plate").getAttribute(k));
+      assert(Math.abs(svg.width / svg.height - full[0] / full[1]) < 0.01, `${type} is stretched`);
+    }
+  }
+  for (const b of w.$$("#axes-panel button")) assert(b.getBoundingClientRect().right <= w.$("#axes-panel").getBoundingClientRect().right, `「${b.title || b.textContent}」 sticks out of the panel`);
+});
+
+const list = document.getElementById("list"); window.results = [];
+for (const [name, fn] of tests) {
+  let error = ""; try { await fn(); } catch (e) { error = e.message; }
+  results.push({ name, ok: !error, error });
+  list.append(Object.assign(document.createElement("li"), { className: error ? "fail" : "pass", textContent: `${error ? "✗" : "✓"} ${name}${error ? " — " + error : ""}` }));
+}
+const ok = results.filter(r => r.ok).length;
+document.getElementById("summary").textContent = document.title = `${ok}/${results.length} passed (${APP})`; window.finished = true;
+</script></body></html>
