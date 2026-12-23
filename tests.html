@@ -161,6 +161,24 @@ test("the PDF puts each plate on its own page, named by its format, with unique 
   eq([...d.querySelectorAll(".type-label")].map(e => e.textContent), ["(24 well)", "(スライドグラスチャンバー 8 well)", "(スライドグラスチャンバー 4 well)"], "formats");
   const ids = [...d.querySelectorAll("clipPath")].map(e => e.id); eq(new Set(ids).size, ids.length, "clip ids"); eq(ids.length, 32, "clip count");
 });
+test("a file cannot put markup into the PDF: text stays text, and a colour that is not #rrggbb is refused", async () => {
+  const w = await openApp(), M = '"><b class="injected">x</b>';
+  const design = color => ({ ...project([{ ...plate(24, { A1: { d: "d1" } }), name: M, notes: M, wellMemos: { A1: M } }],
+    [{ id: "d", name: M, values: [{ id: "d1", label: M, comment: M, color }] }]), projectName: M, projectNotes: M });
+  let html = ""; w.open = () => ({ document: { open() {}, write(h) { html = h; }, close() {} } });
+  assert(w.loadFromObject(design(RED)), "a normal colour was refused"); w.exportPDF();
+  const d = new DOMParser().parseFromString(html, "text/html");
+  eq(d.querySelectorAll(".injected").length, 0, "elements from the file");
+  assert(html.split("class=&quot;injected&quot;").length > 8, "the texts are missing");
+  for (const e of [d.querySelector(".lsw"), d.querySelector(".memo-tbl span")]) eq(e.style.backgroundColor, "rgb(239, 68, 68)", "colour");
+  const before = JSON.stringify(w.serializeState());
+  for (const bad of [RED + M, "red", "#ef4444;background:url(//x)", "", null, undefined, {}, [RED]]) {
+    assert(!w.loadFromObject(design(bad)) && w.getLoadError(), `${JSON.stringify(bad)} was accepted`);
+    assert(!w.openFromHost(design(bad)), `${JSON.stringify(bad)} was accepted from the host`);
+  }
+  assert(!w.loadFromObject({ ...design(RED), axes: [null] }) && !w.loadFromObject({ ...design(RED), axes: [{ id: "d", name: "x" }] }), "an axis without values was accepted");
+  eq(JSON.stringify(w.serializeState()), before, "the open design");
+});
 test("the whole plate is visible beside the conditions at laptop and tablet widths", async () => {
   const w = await openApp(), frame = document.querySelector("iframe");
   const labelled = type => project([plate(type, filled(type))]);
